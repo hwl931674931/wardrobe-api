@@ -1,0 +1,31 @@
+FROM python:3.11.15-slim
+
+WORKDIR /app
+
+# 先复制依赖清单（利用缓存层）
+COPY requirements.txt .
+
+# 用阿里云 pip 源加速
+RUN pip install --no-cache-dir --timeout 300 --retries 10 \
+    -i https://mirrors.aliyun.com/pypi/simple/ \
+    -r requirements.txt
+
+COPY app ./app
+
+# 创建非特权用户并授权数据目录（最小权限原则）
+RUN useradd --system --create-home --uid 10001 appuser \
+    && mkdir -p /app/data \
+    && chown -R appuser:appuser /app
+
+VOLUME ["/app/data"]
+
+ENV PORT=8000
+
+EXPOSE 8000
+
+USER appuser
+
+# 单 worker 异步服务，确保内存原图缓存、全局并发信号量与定时清理一致；
+# 如需水平扩展多 worker，请先将原图缓存与并发信号量迁至 Redis。
+# 环境变量由 docker run --env-file 注入，不写入镜像。
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

@@ -1,0 +1,198 @@
+"""任务管理：SQLite 持久化状态 + 内存热缓存原图 + 后台 worker。
+
+安全加固要点：
+- 任务执行时先执行安全预检与描述，校验 safety_check.allow 为 True 后才允许生图与交付，
+  防止客户端跳过 /v1/wardrobe/precheck 直接调用生图接口绕过内容安全。
+- 若复跑时已有结果图但安全预检不通过，立即清除结果图（keep_png=False）。
+- 内部异常仅记入服务端日志，不向客户端透传原始异常栈或依赖信息。
+- 审计日志中的 user_hash 经过 sign_user_hash 脱敏（配置 TASK_SIGNING_SECRET 时）。
+"""
+import asyncio
+import json
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Any, Dict, Optional
+
+from fastapi import HTTPException
+
+from . import config
+from .auth import sign_user_hash, task_key
+from .png_check import is_valid_transparent_png
+from .providers.base import BaseProvider, ProviderError, TransparentResult
+from .providers.registry import get_provider
+from .rate_limit import global_concurrency
+from .storage import storage
+from .url_guard import validate_image_url
+
+logger = logging.getLogger("wardrobe.tasks")
+
+
+@dataclass
+class Task:
+    key: str
+    user_hash: str
+    item_id: str
+    status: str  # queued / processing / succeeded / failed
+    created_at: float
+    started_at: Optional[float] = None
+    finished_at: Optional[float] = None
+    elapsed: float = 0.0
+    result_png: Optional[bytes] = None
+    error_code: Optional[str] = None
+    error_message: Optional[str] = None
+    meta: Dict[str, Any] = field(default_factory=dict)
+
+
+class TaskStore:
+    """SQLite 持久化 + 内存热缓存原图。"""
+
+    def __init__(self):
+        self._images: Dict[str, bytes] = {}
+
+    def create(self, user_hash: str, item_id: str, image_bytes: bytes,
+               meta: Dict[str, Any]) -> Task:
+        key = task_key()
+        t = Task(
+            key=key, user_hash=user_hash, item_id=item_id,
+            status="queued", created_at=time.time(), meta=meta,
+        )
+        self._images[key] = image_bytes
+        storage.create_task(key, user_hash, item_id, meta)
+        return t
+
+    def get(self, key: str) -> Optional[Task]:
+        row = storage.get_task(key)
+        if row is None:
+            return None
+        return Task(
+            key=row["task_key"],
+            user_hash=row["user_hash"],
+            item_id=row["item_id"],
+            status=row["status"],
+            created_at=row["created_at"],
+            started_at=row["started_at"],
+            finished_at=row["finished_at"],
+            elapsed=row["elapsed"] or 0.0,
+            result_png=bytes(row["result_png"]) if row["result_png"] is not None else None,
+            error_code=row["error_code"],
+            error_message=row["error_message"],
+            meta=json.loads(row["result_json"]) if row["result_json"] else {},
+        )
+
+    def take_image(self, key: str) -> Optional[bytes]:
+        return self._images.pop(key, None)
+
+    def cleanup_expired(self):
+        return storage.cleanup_expired(config.TASK_TTL)
+
+
+task_store = TaskStore()
+
+
+async def run_task(key: str):
+    """后台 worker：先校验安全预检 -> 再生成透明图 -> 校验透明 PNG -> 写状态与审计。"""
+    _row = storage.get_task(key)
+    user_hash = _row["user_hash"] if _row else ""
+    audit_user = sign_user_hash(user_hash)
+    item_id = _row["item_id"] if _row else ""
+
+    image_bytes = task_store.take_image(key)
+    existing = storage.get_task(key)
+    if image_bytes is None and not (existing and existing["result_png"]):
+        storage.set_failed(key, "TASK_LOST", "原图已丢失（服务可能重启），请重新创建任务", 0.0, keep_png=False)
+        storage.audit("task_lost", task_key=key, user_hash=audit_user, item_id=item_id,
+                      status="failed", error_code="TASK_LOST")
+        return
+
+    t0 = time.time()
+    storage.set_processing(key)
+
+    provider: BaseProvider
+    try:
+        provider = get_provider(config.PROVIDER)
+    except Exception as e:
+        elapsed = time.time() - t0
+        logger.exception("Provider init failed for task=%s: %s", key, e)
+        storage.set_failed(key, "PROVIDER_CONFIG", "上游服务配置异常", elapsed, keep_png=False)
+        storage.audit("task_failed", task_key=key, user_hash=audit_user, item_id=item_id,
+                      status="failed", error_code="PROVIDER_CONFIG", elapsed_ms=int(elapsed * 1000))
+        return
+
+    await global_concurrency.acquire()
+    try:
+        try:
+            row = storage.get_task(key)
+            source_meta = json.loads(row["meta"]) if row and row["meta"] else {}
+            image_url = (source_meta.get("image_url") or "").strip()
+            if not image_url:
+                raise ProviderError("NO_SOURCE_URL", "缺少原图地址，无法完成安全预检与描述", 400)
+
+            try:
+                safe_url = await validate_image_url(image_url)
+            except HTTPException:
+                raise ProviderError("BAD_IMAGE_URL", "原图地址不可访问", 400)
+
+            # 1. 先执行视觉预检与描述，防止绕过 /precheck 直接生图
+            described = await provider.analyze_cloth(safe_url)
+            safety = described.get("safety_check") or {}
+            if not safety.get("allow", False):
+                elapsed = time.time() - t0
+                storage.set_failed(key, "SAFETY_REJECTED", "图片未通过内容安全校验", elapsed, keep_png=False)
+                storage.save_pipeline(
+                    user_hash, item_id,
+                    stage="failed",
+                    precheck=json.dumps(safety, ensure_ascii=False),
+                    error_code="SAFETY_REJECTED",
+                )
+                storage.audit("task_rejected", task_key=key, user_hash=audit_user, item_id=item_id,
+                              provider=config.PROVIDER, status="rejected",
+                              error_code="SAFETY_REJECTED", elapsed_ms=int(elapsed * 1000))
+                return
+
+            # 2. 预检通过后再生成（或复用已有）透明 PNG
+            if row and row["result_png"]:
+                png_bytes = bytes(row["result_png"])
+            else:
+                result: TransparentResult = await provider.generate_transparent(
+                    image_bytes, {"mime": source_meta.get("mime", "image/png")}
+                )
+                png_bytes = result.png_bytes
+
+            if not is_valid_transparent_png(png_bytes):
+                raise ProviderError("INVALID_RESULT", "生成的透明图校验未通过", 502)
+
+            storage.save_generated_png(key, png_bytes)
+            elapsed = time.time() - t0
+            storage.set_succeeded(key, png_bytes, elapsed, described)
+            storage.save_pipeline(
+                user_hash, item_id,
+                stage="done",
+                task_key=key,
+                precheck=json.dumps(safety, ensure_ascii=False),
+                describe=json.dumps(described, ensure_ascii=False),
+                error_code=None,
+            )
+            storage.audit("task_succeeded", task_key=key, user_hash=audit_user,
+                          item_id=item_id, provider=config.PROVIDER,
+                          status="succeeded", elapsed_ms=int(elapsed * 1000))
+        except ProviderError as e:
+            elapsed = time.time() - t0
+            storage.set_failed(key, e.code, e.message, elapsed, keep_png=True)
+            storage.audit("task_failed", task_key=key, user_hash=audit_user, item_id=item_id,
+                          provider=config.PROVIDER, status="failed",
+                          error_code=e.code, elapsed_ms=int(elapsed * 1000))
+        except Exception:
+            elapsed = time.time() - t0
+            logger.exception("Unexpected error in run_task task=%s", key)
+            storage.set_failed(key, "INTERNAL", "任务处理失败，请稍后重试", elapsed, keep_png=True)
+            storage.audit("task_failed", task_key=key, user_hash=audit_user, item_id=item_id,
+                          provider=config.PROVIDER, status="failed",
+                          error_code="INTERNAL", elapsed_ms=int(elapsed * 1000))
+    finally:
+        global_concurrency.release()
+
+
+def schedule(key: str):
+    """调度后台任务（不阻塞请求）。"""
+    asyncio.create_task(run_task(key))
