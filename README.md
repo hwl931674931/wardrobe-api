@@ -1,6 +1,6 @@
 # wardrobe-api
 
-[中文](readme_zh.md)
+[中文](README_zh.md)
 
 FastAPI service for wardrobe image prechecks, transparent image generation, and clothing descriptions, with signed requests and quotas.
 
