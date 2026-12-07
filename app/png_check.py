@@ -80,5 +80,9 @@ def image_info(data: bytes):
                 return (w, h, mode, has_alpha)
             img.load()
             return (w, h, mode, has_alpha)
+    except Image.DecompressionBombError:
+        # 触发 Pillow 解压炸弹阈值时直接上报超尺寸，避免全量解码像素
+        over = config.MAX_DIMENSION + 1
+        return (over, over, "RGB", False)
     except Exception:
         return None

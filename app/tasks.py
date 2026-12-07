@@ -26,6 +26,33 @@ from .storage import storage
 from .url_guard import validate_image_url
 
 logger = logging.getLogger("wardrobe.tasks")
+_BACKGROUND_TASKS = set()
+_PRECHECK_REUSE_TTL = 600.0
+
+
+def _try_reuse_precheck(user_hash: str, item_id: str, safe_url: str) -> Optional[Dict[str, Any]]:
+    """若同用户同条目同 URL 在短时间内刚通过 /precheck，复用其完整解析结果，避免重复扣视觉费用。"""
+    pipe = storage.get_pipeline(user_hash, item_id)
+    if not pipe or pipe.get("image_url") != safe_url or pipe.get("error_code"):
+        return None
+    updated_at = pipe.get("updated_at") or 0
+    if (time.time() - updated_at) > _PRECHECK_REUSE_TTL:
+        return None
+    raw_precheck = pipe.get("precheck")
+    if not raw_precheck:
+        return None
+    try:
+        parsed = json.loads(raw_precheck)
+    except Exception:
+        return None
+    if (
+        isinstance(parsed, dict)
+        and isinstance(parsed.get("safety_check"), dict)
+        and parsed["safety_check"].get("allow") is True
+        and isinstance(parsed.get("cloth"), dict)
+    ):
+        return parsed
+    return None
 
 
 @dataclass
@@ -133,8 +160,10 @@ async def run_task(key: str):
             except HTTPException:
                 raise ProviderError("BAD_IMAGE_URL", "原图地址不可访问", 400)
 
-            # 1. 先执行视觉预检与描述，防止绕过 /precheck 直接生图
-            described = await provider.analyze_cloth(safe_url)
+            # 1. 先执行安全预检与描述（若同 URL 刚通过 /precheck 则直接复用，否则实时调用）
+            described = _try_reuse_precheck(user_hash, item_id, safe_url)
+            if described is None:
+                described = await provider.analyze_cloth(safe_url)
             safety = described.get("safety_check") or {}
             if not safety.get("allow", False):
                 elapsed = time.time() - t0
@@ -162,7 +191,6 @@ async def run_task(key: str):
             if not is_valid_transparent_png(png_bytes):
                 raise ProviderError("INVALID_RESULT", "生成的透明图校验未通过", 502)
 
-            storage.save_generated_png(key, png_bytes)
             elapsed = time.time() - t0
             storage.set_succeeded(key, png_bytes, elapsed, described)
             storage.save_pipeline(
@@ -194,5 +222,8 @@ async def run_task(key: str):
 
 
 def schedule(key: str):
-    """调度后台任务（不阻塞请求）。"""
-    asyncio.create_task(run_task(key))
+    """调度后台任务并保持强引用，避免任务在事件循环中被 GC 回收。"""
+    task = asyncio.create_task(run_task(key))
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
+    return task

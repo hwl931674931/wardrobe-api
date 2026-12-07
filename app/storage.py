@@ -126,7 +126,8 @@ class Storage:
                 yield
                 self._conn.execute("COMMIT")
             except Exception:
-                self._conn.execute("ROLLBACK")
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
                 raise
 
     # ---------- 任务 ----------
@@ -239,9 +240,32 @@ class Storage:
 
     def allow_ip_rate(self, client_ip: str) -> bool:
         """按来源 IP 限流。"""
-        if not client_ip:
+        if not client_ip or config.IP_RATE_LIMIT_PER_MIN <= 0:
             return True
         return self.allow_rate_key(f"ip:{client_ip}", config.IP_RATE_LIMIT_PER_MIN)
+
+    def allow_read_rate(self, user_hash: str, client_ip: str) -> bool:
+        """只读接口（query/download）独立限流：按用户读桶 + 高阈值 IP 桶原子检查。"""
+        now = time.time()
+        checks = []
+        if user_hash and config.READ_RATE_LIMIT_PER_MIN > 0:
+            checks.append((f"rd:{user_hash}", config.READ_RATE_LIMIT_PER_MIN))
+        if client_ip and config.IP_RATE_LIMIT_PER_MIN > 0:
+            checks.append((f"ip:{client_ip}", config.IP_RATE_LIMIT_PER_MIN))
+        if not checks:
+            return True
+        with self._write_tx():
+            for key, limit in checks:
+                self._conn.execute("DELETE FROM rate_hit WHERE user_hash = ? AND ts < ?", (key, now - 60.0))
+                cnt = self._conn.execute(
+                    "SELECT COUNT(*) FROM rate_hit WHERE user_hash = ? AND ts >= ?",
+                    (key, now - 60.0),
+                ).fetchone()[0]
+                if cnt >= limit:
+                    return False
+            for key, _ in checks:
+                self._conn.execute("INSERT INTO rate_hit (user_hash, ts) VALUES (?, ?)", (key, now))
+            return True
 
     def consume_action_atomic(
         self,
@@ -267,17 +291,20 @@ class Storage:
             if self._conn.execute("SELECT 1 FROM used_nonce WHERE nonce = ?", (nonce,)).fetchone():
                 return False, "REPLAY"
 
-            # 2. 日配额检查（不提前扣减）
-            row = self._conn.execute(
-                "SELECT used FROM daily_quota WHERE user_hash = ? AND day = ?",
-                (quota_bucket, day),
-            ).fetchone()
-            if row and row["used"] >= daily_quota:
-                return False, "DAILY_QUOTA"
+            # 2. 日配额检查（不提前扣减；<=0 表示不限制）
+            if daily_quota > 0:
+                row = self._conn.execute(
+                    "SELECT used FROM daily_quota WHERE user_hash = ? AND day = ?",
+                    (quota_bucket, day),
+                ).fetchone()
+                if row and row["used"] >= daily_quota:
+                    return False, "DAILY_QUOTA"
 
-            # 3. IP 与用户滑动窗口限流检查（被限流时不消耗 nonce 与日配额）
+            # 3. IP 与用户滑动窗口限流检查（被限流时不消耗 nonce 与日配额；<=0 表示不限制）
             ip_key = f"ip:{client_ip}" if client_ip else ""
-            checks = [(rate_bucket, rate_limit)]
+            checks = []
+            if rate_limit > 0:
+                checks.append((rate_bucket, rate_limit))
             if ip_key and config.IP_RATE_LIMIT_PER_MIN > 0:
                 checks.append((ip_key, config.IP_RATE_LIMIT_PER_MIN))
             for key, limit in checks:
@@ -301,20 +328,22 @@ class Storage:
             for key, _ in checks:
                 self._conn.execute("INSERT INTO rate_hit (user_hash, ts) VALUES (?, ?)", (key, now))
 
-            self._conn.execute(
-                "INSERT INTO daily_quota (user_hash, day, used) VALUES (?, ?, 1) "
-                "ON CONFLICT(user_hash, day) DO UPDATE SET used = used + 1",
-                (quota_bucket, day),
-            )
+            if daily_quota > 0:
+                self._conn.execute(
+                    "INSERT INTO daily_quota (user_hash, day, used) VALUES (?, ?, 1) "
+                    "ON CONFLICT(user_hash, day) DO UPDATE SET used = used + 1",
+                    (quota_bucket, day),
+                )
             return True, ""
 
     def cleanup_expired(self, ttl: int) -> Dict[str, int]:
-        """清理过期任务、过期结果图、过期 nonce、限流打点、流水线和历史审计日志。"""
+        """清理过期任务、过期结果图、过期 nonce、限流打点、流水线、旧日配额和历史审计日志。"""
         now = time.time()
         task_cutoff = now - ttl
         download_cutoff = now - config.DOWNLOAD_TTL
         pipeline_cutoff = now - config.PIPELINE_TTL
         audit_cutoff = now - (config.AUDIT_RETENTION_DAYS * 86400)
+        quota_cutoff_day = (datetime.datetime.now() - datetime.timedelta(days=config.QUOTA_RETENTION_DAYS)).strftime("%Y-%m-%d")
         with self._write_tx():
             cur_tasks = self._conn.execute("DELETE FROM tasks WHERE created_at < ?", (task_cutoff,))
             cur_png = self._conn.execute(
@@ -324,6 +353,7 @@ class Storage:
             cur_nonce = self._conn.execute("DELETE FROM used_nonce WHERE exp < ?", (now - 60.0,))
             cur_rate = self._conn.execute("DELETE FROM rate_hit WHERE ts < ?", (now - 120.0,))
             cur_pipe = self._conn.execute("DELETE FROM pipeline WHERE updated_at < ?", (pipeline_cutoff,))
+            cur_quota = self._conn.execute("DELETE FROM daily_quota WHERE day < ?", (quota_cutoff_day,))
             cur_audit = self._conn.execute("DELETE FROM audit_log WHERE ts < ?", (audit_cutoff,))
             return {
                 "tasks": cur_tasks.rowcount,
@@ -331,6 +361,7 @@ class Storage:
                 "nonces": cur_nonce.rowcount,
                 "rate_hits": cur_rate.rowcount,
                 "pipelines": cur_pipe.rowcount,
+                "quotas": cur_quota.rowcount,
                 "audits": cur_audit.rowcount,
             }
 

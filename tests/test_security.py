@@ -116,7 +116,8 @@ def isolated_storage(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DOWNLOAD_TTL", 600)
     monkeypatch.setattr(config, "RATE_LIMIT_PER_MIN", 20)
     monkeypatch.setattr(config, "VISION_RATE_LIMIT_PER_MIN", 30)
-    monkeypatch.setattr(config, "IP_RATE_LIMIT_PER_MIN", 60)
+    monkeypatch.setattr(config, "READ_RATE_LIMIT_PER_MIN", 60)
+    monkeypatch.setattr(config, "IP_RATE_LIMIT_PER_MIN", 300)
     monkeypatch.setattr(config, "DAILY_QUOTA", 100)
     monkeypatch.setattr(config, "VISION_DAILY_QUOTA", 300)
     yield st
@@ -278,7 +279,7 @@ def test_precheck_replay_rate_and_quota(client, monkeypatch):
     png = _make_png(32, 32, transparent=False)
 
     async def _fake_dl(url: str):
-        return png, "image/png"
+        return png, "image/png", url
 
     mock_prov = _MockProvider(allow=True)
     monkeypatch.setattr(main, "download_image_safely", _fake_dl)
@@ -377,7 +378,7 @@ def test_client_ip_does_not_trust_spoofed_xff(client, monkeypatch, isolated_stor
     png = _make_png(32, 32, transparent=False)
 
     async def _fake_dl(url: str):
-        return png, "image/png"
+        return png, "image/png", url
 
     monkeypatch.setattr(main, "download_image_safely", _fake_dl)
     monkeypatch.setattr(main, "get_provider", lambda name: _MockProvider(allow=True))
@@ -422,7 +423,7 @@ def test_create_task_cannot_bypass_safety_precheck(client, monkeypatch, isolated
     png = _make_png(32, 32, transparent=False)
 
     async def _fake_dl(url: str):
-        return png, "image/png"
+        return png, "image/png", url
 
     async def _fake_val(url: str):
         return url
@@ -532,7 +533,7 @@ def test_internal_exception_does_not_leak(client, monkeypatch):
     png = _make_png(32, 32, transparent=False)
 
     async def _fake_dl(url: str):
-        return png, "image/png"
+        return png, "image/png", url
 
     async def _fake_val(url: str):
         return url
@@ -602,10 +603,15 @@ def test_cleanup_expired_purges_all_tables(isolated_storage):
         (now - 40 * 86400,),
     )
 
+    isolated_storage._conn.execute(
+        "INSERT INTO daily_quota (user_hash, day, used) VALUES ('u', '2020-01-01', 5)"
+    )
+
     stats = isolated_storage.cleanup_expired(config.TASK_TTL)
     assert stats["pngs_purged"] == 1
     assert stats["nonces"] == 1
     assert stats["pipelines"] == 1
+    assert stats["quotas"] == 1
     assert stats["audits"] == 1
 
 
@@ -617,7 +623,7 @@ def test_happy_path_full_wardrobe_flow(client, monkeypatch):
     src_png = _make_png(48, 48, transparent=False)
 
     async def _fake_dl(url: str):
-        return src_png, "image/png"
+        return src_png, "image/png", url
 
     async def _fake_val(url: str):
         return url
@@ -648,7 +654,7 @@ def test_happy_path_full_wardrobe_flow(client, monkeypatch):
     assert r_create.status_code == 200
     tkey = r_create.json()["taskKey"]
 
-    # 3. query_task
+    # 3. query_task（确认 start 流程复用 precheck，未重复调两次视觉模型）
     r_q = client.get(
         f"/v1/wardrobe/transparent-tasks/{tkey}",
         headers={"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u},
@@ -657,6 +663,7 @@ def test_happy_path_full_wardrobe_flow(client, monkeypatch):
     assert r_q.json()["status"] == "succeeded"
     assert r_q.json()["downloadUrl"] == f"/v1/wardrobe/transparent-tasks/{tkey}/download"
     assert r_q.json()["describe"]["cloth"]["category"] == "上衣"
+    assert mock_prov.analyze_calls == 1
 
     # 4. download_task
     r_dl = client.get(
@@ -683,4 +690,160 @@ def test_happy_path_full_wardrobe_flow(client, monkeypatch):
     )
     assert r_res.status_code == 200
     assert r_res.json()["stage"] == "done"
+
+
+# ---------- 10. Code Review 补充回归测试 ----------
+
+def test_resume_after_safety_rejected_stays_in_precheck(client, monkeypatch):
+    u = "r1" * 32
+    item = "item_rej_resume"
+    png = _make_png(32, 32, transparent=False)
+
+    async def _fake_dl(url: str):
+        return png, "image/png", url
+
+    mock_prov = _MockProvider(allow=False)
+    monkeypatch.setattr(main, "download_image_safely", _fake_dl)
+    monkeypatch.setattr(main, "get_provider", lambda name: mock_prov)
+
+    url = "https://cdn.example.com/bad.png"
+    r1 = client.post(
+        f"/v1/wardrobe/items/{item}/resume",
+        data={"image_url": url},
+        headers={"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["stage"] == "failed"
+    assert r1.json()["errorCode"] == "SAFETY_REJECTED"
+
+    # 再次 resume 不应误跳入 generate，而应重新执行 precheck
+    r2 = client.post(
+        f"/v1/wardrobe/items/{item}/resume",
+        data={"image_url": url},
+        headers={"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["stage"] == "failed"
+    assert r2.json()["errorCode"] == "SAFETY_REJECTED"
+    assert mock_prov.analyze_calls == 2
+
+
+def test_claim_failed_for_retry_is_atomic(isolated_storage):
+    u = "r2" * 32
+    tkey = auth.task_key()
+    isolated_storage.create_task(tkey, u, "item_retry", {"mime": "image/png", "image_url": "https://cdn.example.com/a.png"})
+    isolated_storage.save_generated_png(tkey, _make_png(32, 32, transparent=True))
+    isolated_storage.set_failed(tkey, "UPSTREAM_502", "fail", 1.0, keep_png=True)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        claims = list(pool.map(lambda _: isolated_storage.claim_failed_for_retry(tkey), range(8)))
+    assert sum(1 for ok in claims if ok) == 1
+
+
+def test_describe_unsafe_does_not_overwrite_and_missing_task_does_not_burn_quota(client, monkeypatch, isolated_storage):
+    u = "r3" * 32
+    item = "item_desc_safe"
+    tkey = auth.task_key()
+    orig_desc = {"safety_check": {"allow": True}, "cloth": {"description": "原始合法描述"}}
+    isolated_storage.create_task(tkey, u, item, {"mime": "image/png", "image_url": "https://cdn.example.com/ok.png"})
+    isolated_storage.set_succeeded(tkey, _make_png(32, 32, transparent=True), 1.0, orig_desc)
+
+    png = _make_png(32, 32, transparent=False)
+
+    async def _fake_dl(url: str):
+        return png, "image/png", url
+
+    monkeypatch.setattr(main, "download_image_safely", _fake_dl)
+    monkeypatch.setattr(main, "get_provider", lambda name: _MockProvider(allow=False))
+    monkeypatch.setattr(config, "VISION_DAILY_QUOTA", 1)
+
+    # 不存在的 task_key 返回 404，不应消耗日配额
+    missing_key = auth.task_key()
+    r_miss = client.post(
+        "/v1/wardrobe/describe",
+        data={"item_id": item, "image_url": "https://cdn.example.com/ok.png", "task_key": missing_key},
+        headers={"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u},
+    )
+    assert r_miss.status_code == 404
+
+    # 真实 task_key + 不安全图片：不覆盖原有合法描述
+    r_bad = client.post(
+        "/v1/wardrobe/describe",
+        data={"item_id": item, "image_url": "https://cdn.example.com/unsafe.png", "task_key": tkey},
+        headers={"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u},
+    )
+    assert r_bad.status_code == 200
+    assert r_bad.json()["safety_check"]["allow"] is False
+    saved = json.loads(isolated_storage.get_task(tkey)["result_json"])
+    assert saved["cloth"]["description"] == "原始合法描述"
+
+
+def test_dimension_too_large_rejected_without_full_decode(client, monkeypatch):
+    u = "r4" * 32
+    item = "item_dim"
+    # 创建一个 200x200 PNG 并临时把 MAX_DIMENSION 设为 100
+    png = _make_png(200, 200, transparent=False)
+
+    async def _fake_dl(url: str):
+        return png, "image/png", url
+
+    monkeypatch.setattr(config, "MAX_DIMENSION", 100)
+    monkeypatch.setattr(main, "download_image_safely", _fake_dl)
+
+    r = client.post(
+        "/v1/wardrobe/precheck",
+        data={"item_id": item, "image_url": "https://cdn.example.com/big.png"},
+        headers={"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u},
+    )
+    assert r.status_code == 400
+    assert r.json()["detail"]["code"] == "DIMENSION_TOO_LARGE"
+
+
+def test_arcai_base64_with_newlines_decodes_cleanly(monkeypatch):
+    import asyncio
+    from app.providers.arcai import ArcAIProvider
+
+    png = _make_png(32, 32, transparent=True)
+    raw_b64 = base64.b64encode(png).decode()
+    wrapped_b64 = "\n".join(raw_b64[i:i + 76] for i in range(0, len(raw_b64), 76)) + "\n"
+
+    orig_async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "app.providers.arcai.httpx.AsyncClient",
+        lambda **kw: orig_async_client(
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(200, json={"data": [{"b64_json": wrapped_b64}]})
+            ),
+            **kw,
+        ),
+    )
+    prov = ArcAIProvider()
+    res = asyncio.run(prov.generate_transparent(png, {"mime": "image/png"}))
+    assert res.png_bytes == png
+
+
+def test_zero_limits_mean_unlimited_and_read_rate_isolated(isolated_storage, monkeypatch):
+    u = "r5" * 32
+    monkeypatch.setattr(config, "IP_RATE_LIMIT_PER_MIN", 0)
+    monkeypatch.setattr(config, "READ_RATE_LIMIT_PER_MIN", 2)
+
+    ok, code = isolated_storage.consume_action_atomic(
+        nonce=secrets.token_hex(16),
+        user_hash=u,
+        item_id="i1",
+        exp=time.time() + 300,
+        client_ip="1.1.1.1",
+        rate_bucket=f"gen:{u}",
+        rate_limit=0,
+        quota_bucket=u,
+        daily_quota=0,
+    )
+    assert ok is True and code == ""
+
+    # 读桶按用户独立计数，上限 2
+    assert isolated_storage.allow_read_rate(u, "1.1.1.1") is True
+    assert isolated_storage.allow_read_rate(u, "1.1.1.1") is True
+    assert isolated_storage.allow_read_rate(u, "1.1.1.1") is False
+    # 其他用户共享同一出口 IP 时不受前一个用户的读桶影响
+    assert isolated_storage.allow_read_rate("r6" * 32, "1.1.1.1") is True
 

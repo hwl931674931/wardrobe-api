@@ -66,9 +66,12 @@ class ArcAIProvider(BaseProvider):
             try:
                 body = resp.json()
                 b64 = body["data"][0]["b64_json"]
-                if not isinstance(b64, str) or len(b64) > (config.MAX_RESULT_PNG_BYTES * 4 // 3 + 1024):
+                if not isinstance(b64, str):
+                    raise ValueError("upstream image b64_json is not string")
+                cleaned_b64 = "".join(b64.split())
+                if len(cleaned_b64) > (config.MAX_RESULT_PNG_BYTES * 4 // 3 + 1024):
                     raise ValueError("upstream image exceeds max allowed size")
-                png_bytes = base64.b64decode(b64, validate=True)
+                png_bytes = base64.b64decode(cleaned_b64, validate=True)
                 if len(png_bytes) > config.MAX_RESULT_PNG_BYTES:
                     raise ValueError("decoded png exceeds max allowed size")
                 return TransparentResult(png_bytes=png_bytes, meta={"upstream_model": config.ARCAI_IMAGE_MODEL})

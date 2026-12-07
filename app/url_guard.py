@@ -109,8 +109,11 @@ async def validate_image_url(image_url: str) -> str:
     return url
 
 
-async def download_image_safely(image_url: str) -> Tuple[bytes, str]:
-    """流式安全下载原图，逐跳校验重定向并强制限制字节上限。"""
+async def download_image_safely(image_url: str) -> Tuple[bytes, str, str]:
+    """流式安全下载原图，逐跳校验重定向并强制限制字节上限。
+
+    返回 (image_bytes, mime, final_url)。
+    """
     current_url = await validate_image_url(image_url)
     max_bytes = config.MAX_UPLOAD_BYTES
     max_redirects = max(0, config.MAX_REDIRECTS)
@@ -151,7 +154,7 @@ async def download_image_safely(image_url: str) -> Tuple[bytes, str]:
                             )
 
                     mime = resp.headers.get("content-type", "image/png").split(";")[0].strip().lower()
-                    return bytes(buf), mime
+                    return bytes(buf), mime, current_url
             except HTTPException:
                 raise
             except httpx.HTTPError:

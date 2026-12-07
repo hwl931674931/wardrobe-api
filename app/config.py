@@ -15,7 +15,12 @@ def _get_list(name: str) -> tuple:
     raw = _get(name, "")
     if not raw:
         return ()
-    return tuple(item.strip().lower().rstrip(".") for item in raw.split(",") if item.strip())
+    items = []
+    for item in raw.split(","):
+        cleaned = item.strip().lower().rstrip(".")
+        if cleaned:
+            items.append(cleaned)
+    return tuple(items)
 
 
 # ===== 供应商通用配置（换供应商只改 PROVIDER 和相关字段）=====
@@ -58,14 +63,17 @@ DOWNLOAD_TTL = int(_get("DOWNLOAD_TTL", "600"))
 TASK_TTL = int(_get("TASK_TTL", "86400"))
 # 流水线状态保留时长（秒）
 PIPELINE_TTL = int(_get("PIPELINE_TTL", str(TASK_TTL)))
-# 审计日志保留天数
+# 审计日志与历史日配额保留天数
 AUDIT_RETENTION_DAYS = int(_get("AUDIT_RETENTION_DAYS", "30"))
-# 单用户每分钟生图创建上限
+QUOTA_RETENTION_DAYS = int(_get("QUOTA_RETENTION_DAYS", "30"))
+# 单用户每分钟生图创建上限（0 表示不限制）
 RATE_LIMIT_PER_MIN = int(_get("RATE_LIMIT_PER_MIN", "20"))
-# 单用户每分钟视觉接口（precheck/describe/resume）调用上限
+# 单用户每分钟视觉接口（precheck/describe/resume）调用上限（0 表示不限制）
 VISION_RATE_LIMIT_PER_MIN = int(_get("VISION_RATE_LIMIT_PER_MIN", "30"))
-# 单 IP 每分钟总请求上限
-IP_RATE_LIMIT_PER_MIN = int(_get("IP_RATE_LIMIT_PER_MIN", "60"))
+# 单用户每分钟查询/下载只读接口上限（0 表示不限制）
+READ_RATE_LIMIT_PER_MIN = int(_get("READ_RATE_LIMIT_PER_MIN", "60"))
+# 单 IP 每分钟总请求上限（云函数共享出口 NAT IP，默认调高至 300；0 表示不限制）
+IP_RATE_LIMIT_PER_MIN = int(_get("IP_RATE_LIMIT_PER_MIN", "300"))
 # 单用户每天成功创建生图上限（SQLite，重启不丢）
 DAILY_QUOTA = int(_get("DAILY_QUOTA", "100"))
 # 单用户每天视觉接口调用上限

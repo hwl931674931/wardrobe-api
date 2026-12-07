@@ -10,6 +10,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 import json
+import logging
 import re
 import time
 from typing import Optional
@@ -27,6 +28,7 @@ from .storage import storage
 from .tasks import schedule, task_store
 from .url_guard import download_image_safely
 
+logger = logging.getLogger("wardrobe.main")
 ALLOWED_MIME = {"image/jpeg", "image/png", "image/webp"}
 _TASK_KEY_RE = re.compile(r"^[a-f0-9]{64}$")
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
@@ -35,10 +37,16 @@ _UPLOAD_CHUNK_SIZE = 65536
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    if not config.ALLOWED_IMAGE_HOSTS:
+        logger.warning("ALLOWED_IMAGE_HOSTS is empty; consider restricting image hosts in production.")
+
     async def _loop():
         while True:
             await asyncio.sleep(3600)
-            task_store.cleanup_expired()
+            try:
+                task_store.cleanup_expired()
+            except Exception:
+                logger.exception("Periodic cleanup_expired failed")
 
     cleanup_task = asyncio.create_task(_loop())
     try:
@@ -200,6 +208,23 @@ async def _analyze(image_url: str) -> dict:
         global_concurrency.release()
 
 
+def _precheck_passed(row: Optional[dict]) -> bool:
+    if not row or row.get("error_code") == "SAFETY_REJECTED":
+        return False
+    raw = row.get("precheck")
+    if not raw:
+        return False
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    if isinstance(parsed.get("safety_check"), dict):
+        return parsed["safety_check"].get("allow") is True
+    return parsed.get("allow") is True
+
+
 def _pipeline_view(row: dict) -> dict:
     def load(value):
         return json.loads(value) if value else None
@@ -236,19 +261,24 @@ async def resume_item(
     row = storage.get_pipeline(clean_user, clean_item_id)
     stage = row["stage"] if row else "precheck"
     if stage == "failed":
-        stage = "describe" if row.get("task_key") else ("generate" if row.get("precheck") else "precheck")
+        if not _precheck_passed(row):
+            stage = "precheck"
+        elif row.get("task_key"):
+            stage = "describe"
+        else:
+            stage = "generate"
     if stage == "done":
         return _pipeline_view(row)
 
     current_url = image_url.strip()
     if stage == "precheck" or not row:
-        content, _ = await download_image_safely(current_url)
+        content, _, final_url = await download_image_safely(current_url)
         _check_image_bytes(content)
-        result = await _analyze(current_url)
+        result = await _analyze(final_url)
         if not result["safety_check"]["allow"]:
             storage.save_pipeline(
                 clean_user, clean_item_id,
-                image_url=current_url,
+                image_url=final_url,
                 stage="failed",
                 precheck=json.dumps(result["safety_check"], ensure_ascii=False),
                 error_code="SAFETY_REJECTED",
@@ -256,7 +286,7 @@ async def resume_item(
             return _pipeline_view(storage.get_pipeline(clean_user, clean_item_id))
         storage.save_pipeline(
             clean_user, clean_item_id,
-            image_url=current_url,
+            image_url=final_url,
             stage="generate",
             precheck=json.dumps(result, ensure_ascii=False),
             error_code=None,
@@ -311,9 +341,25 @@ async def precheck(
     _consume_action(payload, clean_user, clean_item_id, ip, kind="vision")
 
     checked_url = image_url.strip()
-    content, _ = await download_image_safely(checked_url)
+    content, _, final_url = await download_image_safely(checked_url)
     _check_image_bytes(content)
-    result = await _analyze(checked_url)
+    result = await _analyze(final_url)
+    if result["safety_check"]["allow"]:
+        storage.save_pipeline(
+            clean_user, clean_item_id,
+            image_url=final_url,
+            stage="generate",
+            precheck=json.dumps(result, ensure_ascii=False),
+            error_code=None,
+        )
+    else:
+        storage.save_pipeline(
+            clean_user, clean_item_id,
+            image_url=final_url,
+            stage="failed",
+            precheck=json.dumps(result["safety_check"], ensure_ascii=False),
+            error_code="SAFETY_REJECTED",
+        )
     storage.audit(
         "precheck",
         user_hash=sign_user_hash(clean_user),
@@ -338,7 +384,6 @@ async def describe(
     clean_item_id = _validate_item_id(item_id)
     ip = _client_ip(request)
     payload, clean_user = _verified_payload(authorization, user_hash, clean_item_id)
-    _consume_action(payload, clean_user, clean_item_id, ip, kind="vision")
 
     clean_task_key = _validate_task_key(task_key) if task_key else None
     if clean_task_key:
@@ -346,15 +391,18 @@ async def describe(
         if not task or task.user_hash != clean_user or task.item_id != clean_item_id or task.status != "succeeded":
             raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "可更新的生图任务不存在"})
 
+    _consume_action(payload, clean_user, clean_item_id, ip, kind="vision")
+
     checked_url = image_url.strip()
-    content, _ = await download_image_safely(checked_url)
+    content, _, final_url = await download_image_safely(checked_url)
     _check_image_bytes(content)
-    result = await _analyze(checked_url)
+    result = await _analyze(final_url)
 
     if clean_task_key and result["safety_check"]["allow"]:
         storage.update_description(clean_task_key, result)
         storage.save_pipeline(
             clean_user, clean_item_id,
+            image_url=final_url,
             stage="done",
             task_key=clean_task_key,
             describe=json.dumps(result, ensure_ascii=False),
@@ -385,25 +433,34 @@ async def create_task(
     clean_item_id = _validate_item_id(item_id)
     ip = _client_ip(request)
     payload, clean_user = _verified_payload(authorization, user_hash, clean_item_id)
-    _consume_action(payload, clean_user, clean_item_id, ip, kind="generate")
 
     clean_url = (image_url or "").strip()
-    if clean_url:
-        content, downloaded_mime = await download_image_safely(clean_url)
-    elif file is not None:
-        if not config.ALLOW_DIRECT_FILE_UPLOAD:
-            raise HTTPException(400, detail={"code": "FILE_UPLOAD_DISABLED", "message": "不支持直接文件上传，请提供 image_url"})
+    if not clean_url:
+        if file is not None:
+            if not config.ALLOW_DIRECT_FILE_UPLOAD:
+                raise HTTPException(400, detail={"code": "FILE_UPLOAD_DISABLED", "message": "不支持直接文件上传，请提供 image_url"})
+            raise HTTPException(400, detail={"code": "NO_IMAGE", "message": "安全预检与描述需要提供 image_url"})
+        raise HTTPException(400, detail={"code": "NO_IMAGE", "message": "缺少 image_url"})
+
+    _consume_action(payload, clean_user, clean_item_id, ip, kind="generate")
+
+    if file is not None and config.ALLOW_DIRECT_FILE_UPLOAD:
         content = await _read_upload_limited(file)
         downloaded_mime = (file.content_type or "image/png").split(";")[0].strip().lower()
+        final_url = clean_url
     else:
-        raise HTTPException(400, detail={"code": "NO_IMAGE", "message": "缺少 image_url"})
+        content, downloaded_mime, final_url = await download_image_safely(clean_url)
 
     _check_image_bytes(content)
 
     mime = downloaded_mime if downloaded_mime in ALLOWED_MIME else "image/png"
 
-    t = task_store.create(clean_user, clean_item_id, content, meta={"mime": mime, "image_url": clean_url})
-    storage.save_pipeline(clean_user, clean_item_id, image_url=clean_url, stage="generate", task_key=t.key, error_code=None)
+    t = task_store.create(clean_user, clean_item_id, content, meta={"mime": mime, "image_url": final_url})
+    existing_pipe = storage.get_pipeline(clean_user, clean_item_id)
+    pipe_fields = {"image_url": final_url, "stage": "generate", "task_key": t.key, "error_code": None}
+    if existing_pipe and existing_pipe.get("image_url") != final_url:
+        pipe_fields["precheck"] = None
+    storage.save_pipeline(clean_user, clean_item_id, **pipe_fields)
     schedule(t.key)
 
     storage.audit(
@@ -430,12 +487,16 @@ def _authorize_task_access(
     client_ip: str,
     not_found_msg: str,
 ):
-    if not storage.allow_ip_rate(client_ip):
-        raise HTTPException(429, detail={"code": "RATE_LIMITED", "message": "请求过于频繁，请稍后再试"})
+    clean_user = (user_hash or "").strip()
+    if _SAFE_ID_RE.match(clean_user):
+        if not storage.allow_read_rate(clean_user, client_ip):
+            raise HTTPException(429, detail={"code": "RATE_LIMITED", "message": "请求过于频繁，请稍后再试"})
+    else:
+        if not storage.allow_ip_rate(client_ip):
+            raise HTTPException(429, detail={"code": "RATE_LIMITED", "message": "请求过于频繁，请稍后再试"})
 
     clean_key = _validate_task_key(task_key)
     token = extract_bearer_token(authorization)
-    clean_user = (user_hash or "").strip()
     if not token or not _SAFE_ID_RE.match(clean_user):
         raise HTTPException(404, detail={"code": "NOT_FOUND", "message": not_found_msg})
 
