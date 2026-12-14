@@ -123,7 +123,7 @@ To replace only the description, call `/v1/wardrobe/describe` with `item_id`, `i
 | Concurrent upstream calls | 4 |
 | Source image size | 8 MB |
 | Longest image side | 4096 px |
-| Upstream request timeout | 180 seconds |
+| Upstream request timeout | 300 seconds |
 | Result retention | 24 hours |
 
 Image generation consumes its daily quota when the worker is ready to call the image provider. Standalone precheck, description, and legacy resume without `task_key` use the separate vision quota. A request rejected by a per-minute limit does not consume the daily quota.

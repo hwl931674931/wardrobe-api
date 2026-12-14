@@ -99,7 +99,9 @@ ONE_TIME_DOWNLOAD = _get_bool("ONE_TIME_DOWNLOAD", False)
 
 # ===== 服务参数 =====
 # 上游单次等待上限（秒）
-UPSTREAM_TIMEOUT = int(_get("UPSTREAM_TIMEOUT", "180"))
+UPSTREAM_TIMEOUT = int(_get("UPSTREAM_TIMEOUT", "300"))
+# 生图请求的总截止时间，不包含前置视觉检查和排队。
+GENERATION_TIMEOUT = max(1, int(_get("GENERATION_TIMEOUT", "240")))
 # 结果图下载地址有效期（秒）
 DOWNLOAD_TTL = int(_get("DOWNLOAD_TTL", "600"))
 # 任务元数据保留时长（秒）
@@ -133,3 +135,13 @@ MAX_DIMENSION = int(_get("MAX_DIMENSION", "4096"))
 # ===== 持久化 =====
 # SQLite 数据目录（建议挂载 volume 持久化，容器重启数据不丢）
 DATA_DIR = _get("DATA_DIR", "/app/data")
+# 可选后端：未配置时保持 SQLite 单机模式。
+REDIS_HOST = _get("REDIS_HOST")
+REDIS_PORT = int(_get("REDIS_PORT", "6379"))
+REDIS_PASSWORD = _get("REDIS_PASSWORD")
+RESULT_IMAGE_TTL = max(1, int(_get("RESULT_IMAGE_TTL", "86400")))
+MYSQL_HOST = _get("MYSQL_HOST")
+MYSQL_PORT = int(_get("MYSQL_PORT", "3306"))
+MYSQL_DATABASE = _get("MYSQL_DATABASE", "wardrobe")
+MYSQL_USER = _get("MYSQL_USER")
+MYSQL_PASSWORD = _get("MYSQL_PASSWORD")
