@@ -101,7 +101,7 @@ ONE_TIME_DOWNLOAD = _get_bool("ONE_TIME_DOWNLOAD", False)
 # 上游单次等待上限（秒）
 UPSTREAM_TIMEOUT = int(_get("UPSTREAM_TIMEOUT", "300"))
 # 生图请求的总截止时间，不包含前置视觉检查和排队。
-GENERATION_TIMEOUT = max(1, int(_get("GENERATION_TIMEOUT", "240")))
+GENERATION_TIMEOUT = max(1, int(_get("GENERATION_TIMEOUT", "300")))
 # 结果图下载地址有效期（秒）
 DOWNLOAD_TTL = int(_get("DOWNLOAD_TTL", "600"))
 # 任务元数据保留时长（秒）
