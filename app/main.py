@@ -19,14 +19,16 @@ from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadF
 from fastapi.responses import Response
 
 from . import config
-from .auth import extract_bearer_token, sign_user_hash, verify_relay_token
+from .auth import extract_bearer_token, sign_user_hash, task_key, verify_relay_token
 from .png_check import image_info, is_valid_transparent_png
+from .providers.arcai import close_http_client
 from .providers.base import ProviderError
 from .providers.registry import get_provider
 from .rate_limit import global_concurrency
 from .storage import storage
 from .tasks import schedule, task_store
 from .url_guard import download_image_safely
+from .vision import analyze_with_fallback
 
 logger = logging.getLogger("wardrobe.main")
 ALLOWED_MIME = {"image/jpeg", "image/png", "image/webp"}
@@ -48,6 +50,7 @@ async def _lifespan(_app: FastAPI):
             except Exception:
                 logger.exception("Periodic cleanup_expired failed")
 
+    storage.recover_interrupted_tasks()
     cleanup_task = asyncio.create_task(_loop())
     try:
         yield
@@ -57,6 +60,7 @@ async def _lifespan(_app: FastAPI):
             await cleanup_task
         except asyncio.CancelledError:
             pass
+        await close_http_client()
 
 
 app = FastAPI(
@@ -132,7 +136,8 @@ def _consume_action(
         rate_bucket = f"gen:{user_hash}"
         rate_limit = config.RATE_LIMIT_PER_MIN
         quota_bucket = user_hash
-        daily_quota = config.DAILY_QUOTA
+        # 提交时只检查 nonce/限流；安全与属性分析通过后，由后台原子登记生图额度。
+        daily_quota = 0
         quota_msg = "今日生成次数已用完"
     else:
         rate_bucket = f"vis:{user_hash}"
@@ -182,6 +187,17 @@ def _check_image_bytes(content: bytes) -> tuple:
     return info
 
 
+async def _load_task_image(file: Optional[UploadFile], image_url: str):
+    if file is not None and config.ALLOW_DIRECT_FILE_UPLOAD:
+        content = await _read_upload_limited(file)
+        mime = (file.content_type or "image/png").split(";")[0].strip().lower()
+        final_url = image_url
+    else:
+        content, mime, final_url = await download_image_safely(image_url)
+    _check_image_bytes(content)
+    return content, mime, final_url
+
+
 async def _read_upload_limited(file: UploadFile) -> bytes:
     buf = bytearray()
     while True:
@@ -197,11 +213,15 @@ async def _read_upload_limited(file: UploadFile) -> bytes:
     return bytes(buf)
 
 
-async def _analyze(image_url: str) -> dict:
+async def _analyze(image_bytes: bytes) -> dict:
+    """带通道降级的视觉调用。传入已安全下载并校验过的原图，返回结果里附带实际生效的通道名。"""
     await global_concurrency.acquire()
     try:
         try:
-            return await get_provider(config.PROVIDER).analyze_cloth(image_url)
+            provider = get_provider(config.PROVIDER)
+            result, channel = await analyze_with_fallback(image_bytes, provider)
+            result["vision_channel"] = channel
+            return result
         except ProviderError as e:
             raise HTTPException(e.status, detail={"code": e.code, "message": e.message})
     finally:
@@ -248,14 +268,44 @@ def health():
 async def resume_item(
     item_id: str,
     request: Request,
-    image_url: str = Form(...),
+    image_url: Optional[str] = Form(None),
+    task_key: Optional[str] = Form(None),
     authorization: Optional[str] = Header(None),
     user_hash: Optional[str] = Header(None, convert_underscores=False),
 ):
-    """从失败步骤继续。已完成的预检和生图直接复用，不重新扣生图额度。"""
+    """已存在的任务从持久化产物继续，不重新生图。"""
     clean_item_id = _validate_item_id(item_id)
     ip = _client_ip(request)
     payload, clean_user = _verified_payload(authorization, user_hash, clean_item_id)
+    if task_key:
+        key = _validate_task_key(task_key)
+        # 只查当前用户、当前条目；任务已清理时也不重新调用视觉模型。
+        if not storage.allow_read_rate(clean_user, ip):
+            raise HTTPException(429, detail={"code": "RATE_LIMITED"})
+        task = task_store.get(key)
+        if task is None:
+            old = storage.get_task_tombstone(key, clean_user)
+            if not old or old["item_id"] != clean_item_id:
+                raise HTTPException(404, detail={"code": "NOT_FOUND"})
+            code = old["error_code"]
+            raise HTTPException(409, detail={"code": code if code in ("GENERATION_UNCERTAIN", "SAFETY_REJECTED") else "NEED_GENERATE"})
+        if task.user_hash != clean_user or task.item_id != clean_item_id:
+            raise HTTPException(404, detail={"code": "NOT_FOUND"})
+        if task is not None and task.error_code in ("GENERATION_UNCERTAIN", "SAFETY_REJECTED"):
+            raise HTTPException(409, detail={"code": task.error_code})
+        if task and task.status in ("queued", "processing"):
+            raise HTTPException(409, detail={"code": "GENERATE_NOT_READY"})
+        expired = task and task.status == "succeeded" and task.finished_at is not None and (
+            time.time() - task.finished_at > config.DOWNLOAD_TTL
+        )
+        if not task or not task.result_png or expired:
+            raise HTTPException(409, detail={"code": "NEED_GENERATE"})
+        if task.status == "failed":
+            if storage.claim_failed_for_retry(key):
+                schedule(key)
+            raise HTTPException(409, detail={"code": "GENERATE_NOT_READY"})
+        return {"itemId": clean_item_id, "taskKey": key, "stage": "done", "describe": task.meta}
+
     _consume_action(payload, clean_user, clean_item_id, ip, kind="vision")
 
     row = storage.get_pipeline(clean_user, clean_item_id)
@@ -270,11 +320,13 @@ async def resume_item(
     if stage == "done":
         return _pipeline_view(row)
 
-    current_url = image_url.strip()
+    current_url = (image_url or "").strip()
     if stage == "precheck" or not row:
+        if not current_url:
+            raise HTTPException(400, detail={"code": "NO_IMAGE", "message": "缺少 image_url"})
         content, _, final_url = await download_image_safely(current_url)
         _check_image_bytes(content)
-        result = await _analyze(final_url)
+        result = await _analyze(content)
         if not result["safety_check"]["allow"]:
             storage.save_pipeline(
                 clean_user, clean_item_id,
@@ -301,7 +353,16 @@ async def resume_item(
                 detail={"code": "NEED_GENERATE", "message": "请创建透明图任务", "next": "POST /v1/wardrobe/transparent-tasks"},
             )
         task = task_store.get(row["task_key"])
-        if not task or task.user_hash != clean_user or task.item_id != clean_item_id or task.status != "succeeded":
+        if not task or task.user_hash != clean_user or task.item_id != clean_item_id:
+            raise HTTPException(409, detail={"code": "NEED_GENERATE", "message": "透明图不存在，请重新创建任务"})
+        if task.status == "failed":
+            # 有透明图：只补跑描述，复用结果且不扣生图额度；没有透明图：只能重新创建。
+            if not task.result_png:
+                raise HTTPException(409, detail={"code": "NEED_GENERATE", "message": "透明图不存在，请重新创建任务"})
+            if storage.claim_failed_for_retry(task.key):
+                schedule(task.key)
+            raise HTTPException(409, detail={"code": "GENERATE_NOT_READY", "message": "正在补跑描述"})
+        if task.status != "succeeded":
             raise HTTPException(409, detail={"code": "GENERATE_NOT_READY", "message": "透明图尚未完成"})
         storage.save_pipeline(clean_user, clean_item_id, stage="describe", error_code=None)
         stage = "describe"
@@ -343,7 +404,7 @@ async def precheck(
     checked_url = image_url.strip()
     content, _, final_url = await download_image_safely(checked_url)
     _check_image_bytes(content)
-    result = await _analyze(final_url)
+    result = await _analyze(content)
     if result["safety_check"]["allow"]:
         storage.save_pipeline(
             clean_user, clean_item_id,
@@ -368,7 +429,9 @@ async def precheck(
         provider=config.PROVIDER,
         status="allow" if result["safety_check"]["allow"] else "reject",
     )
-    return result["safety_check"]
+    response = dict(result["safety_check"])
+    response["image_url"] = final_url
+    return response
 
 
 @app.post("/v1/wardrobe/describe")
@@ -396,7 +459,7 @@ async def describe(
     checked_url = image_url.strip()
     content, _, final_url = await download_image_safely(checked_url)
     _check_image_bytes(content)
-    result = await _analyze(final_url)
+    result = await _analyze(content)
 
     if clean_task_key and result["safety_check"]["allow"]:
         storage.update_description(clean_task_key, result)
@@ -420,16 +483,19 @@ async def describe(
     return result
 
 
+@app.post("/v1/wardrobe/transparent-tasks/recreate")
 @app.post("/v1/wardrobe/transparent-tasks")
 async def create_task(
     request: Request,
     item_id: str = Form(...),
     image_url: Optional[str] = Form(None),
     file: Optional[UploadFile] = File(None),
+    attempt_id: Optional[str] = Form(None),
+    recreate_task_key: Optional[str] = Form(None),
     authorization: Optional[str] = Header(None),
     user_hash: Optional[str] = Header(None, convert_underscores=False),
 ):
-    """创建透明图任务。鉴权通过 Authorization 里的 relay 凭证 + user_hash 头。"""
+    """普通提交幂等。重建需显式传入原任务号和本次操作 ID。"""
     clean_item_id = _validate_item_id(item_id)
     ip = _client_ip(request)
     payload, clean_user = _verified_payload(authorization, user_hash, clean_item_id)
@@ -442,42 +508,38 @@ async def create_task(
             raise HTTPException(400, detail={"code": "NO_IMAGE", "message": "安全预检与描述需要提供 image_url"})
         raise HTTPException(400, detail={"code": "NO_IMAGE", "message": "缺少 image_url"})
 
+    is_recreate = request.url.path.endswith("/recreate")
+    if is_recreate != bool(recreate_task_key):
+        raise HTTPException(400, detail={"code": "BAD_RECREATE_REQUEST"})
+    if attempt_id is not None and not _SAFE_ID_RE.fullmatch(attempt_id):
+        raise HTTPException(400, detail={"code": "BAD_ATTEMPT_ID"})
+    if recreate_task_key:
+        recreate_task_key = _validate_task_key(recreate_task_key)
+        if not attempt_id:
+            raise HTTPException(400, detail={"code": "BAD_ATTEMPT_ID"})
+
+    content, downloaded_mime, final_url = await _load_task_image(file, clean_url)
     _consume_action(payload, clean_user, clean_item_id, ip, kind="generate")
-
-    if file is not None and config.ALLOW_DIRECT_FILE_UPLOAD:
-        content = await _read_upload_limited(file)
-        downloaded_mime = (file.content_type or "image/png").split(";")[0].strip().lower()
-        final_url = clean_url
-    else:
-        content, downloaded_mime, final_url = await download_image_safely(clean_url)
-
-    _check_image_bytes(content)
-
     mime = downloaded_mime if downloaded_mime in ALLOWED_MIME else "image/png"
-
-    t = task_store.create(clean_user, clean_item_id, content, meta={"mime": mime, "image_url": final_url})
-    existing_pipe = storage.get_pipeline(clean_user, clean_item_id)
-    pipe_fields = {"image_url": final_url, "stage": "generate", "task_key": t.key, "error_code": None}
-    if existing_pipe and existing_pipe.get("image_url") != final_url:
-        pipe_fields["precheck"] = None
-    storage.save_pipeline(clean_user, clean_item_id, **pipe_fields)
-    schedule(t.key)
-
-    storage.audit(
-        "task_created",
-        user_hash=sign_user_hash(clean_user),
-        item_id=clean_item_id,
-        task_key=t.key,
-        client_ip=ip,
-        provider=config.PROVIDER,
-        status="queued",
+    key, status, scheduled = storage.enqueue_generation(
+        task_key(clean_user, clean_item_id), clean_user, clean_item_id,
+        {"mime": mime, "image_url": final_url, "attempt_id": attempt_id}, recreate_task_key,
     )
-
-    return {
-        "taskKey": t.key,
-        "status": "queued",
-        "suggest_poll_after": 30,
-    }
+    if status == "expired" and not is_recreate:
+        return {"taskKey": key, "status": "failed", "suggest_poll_after": 15, "reused": True, "recreated": False}
+    if status in ("conflict", "uncertain", "rejected", "expired"):
+        code = {"conflict": "TASK_CONFLICT", "uncertain": "GENERATION_UNCERTAIN", "rejected": "SAFETY_REJECTED",
+                "expired": "NEED_GENERATE"}[status]
+        raise HTTPException(409, detail={"code": code, **({"taskKey": key} if status == "expired" else {})})
+    if scheduled:
+        task_store.remember_image(key, content)
+        schedule(key)
+        storage.audit(
+            "task_recreated" if recreate_task_key else "task_created", user_hash=sign_user_hash(clean_user),
+            item_id=clean_item_id, task_key=key, client_ip=ip, provider=config.PROVIDER, status="queued",
+        )
+    return {"taskKey": key, "status": status, "suggest_poll_after": 15, "reused": not scheduled,
+            "recreated": bool(recreate_task_key and scheduled)}
 
 
 def _authorize_task_access(
@@ -518,7 +580,18 @@ async def query_task(
     user_hash: Optional[str] = Header(None, convert_underscores=False),
 ):
     """查询任务状态。同时严格校验任务归属。"""
-    t, _ = _authorize_task_access(task_key, authorization, user_hash, _client_ip(request), "任务不存在")
+    ip = _client_ip(request)
+    try:
+        t, _ = _authorize_task_access(task_key, authorization, user_hash, ip, "任务不存在")
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        clean_user = (user_hash or "").strip()
+        old = storage.get_task_tombstone(task_key, clean_user)
+        token = extract_bearer_token(authorization)
+        if not old or not token or not verify_relay_token(token, clean_user, old["item_id"]):
+            raise
+        return {"taskKey": task_key, "status": "failed", "errorCode": old["error_code"], "canResume": False}
 
     resp = {
         "taskKey": t.key,
@@ -526,11 +599,13 @@ async def query_task(
         "elapsed": round(t.elapsed, 2) if t.started_at else 0,
     }
     if t.status == "succeeded":
+        resp["canDownload"] = bool(t.result_png) and (t.finished_at is None or time.time() - t.finished_at <= config.DOWNLOAD_TTL)
         resp["downloadUrl"] = f"/v1/wardrobe/transparent-tasks/{t.key}/download"
         resp["describe"] = t.meta or None
     elif t.status == "failed":
         resp["errorCode"] = t.error_code
         resp["errorMessage"] = t.error_message
+        resp["canResume"] = bool(t.result_png)
     return resp
 
 

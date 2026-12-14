@@ -42,6 +42,22 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS idx_tasks_user ON tasks(user_hash);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks(created_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_item ON tasks(user_hash, item_id);
+
+CREATE TABLE IF NOT EXISTS task_tombstones (
+    user_hash TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    task_key TEXT NOT NULL UNIQUE,
+    error_code TEXT NOT NULL,
+    attempt_id TEXT,
+    PRIMARY KEY (user_hash, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS task_attempts (
+    task_key TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    PRIMARY KEY (task_key, attempt_id)
+);
 
 CREATE TABLE IF NOT EXISTS audit_log (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -154,8 +170,127 @@ class Storage:
                 (time.time(), task_key)
             )
 
+    def enqueue_generation(self, task_key, user_hash, item_id, meta, recreate_key=None):
+        """只允许显式重建终态任务；普通提交永远幂等，含首次请求响应丢失。"""
+        with self._write_tx():
+            pipe = self._conn.execute(
+                "SELECT task_key FROM pipeline WHERE user_hash=? AND item_id=?", (user_hash, item_id)
+            ).fetchone()
+            old = self._conn.execute(
+                "SELECT * FROM task_tombstones WHERE user_hash=? AND item_id=?", (user_hash, item_id)
+            ).fetchone()
+            known = (pipe["task_key"] if pipe else None) or (old["task_key"] if old else None)
+            if not known:
+                legacy = self._conn.execute(
+                    "SELECT task_key FROM tasks WHERE user_hash=? AND item_id=? ORDER BY created_at DESC LIMIT 1",
+                    (user_hash, item_id),
+                ).fetchone()
+                known = legacy["task_key"] if legacy else None
+            key = known or task_key
+            if recreate_key and (not known or recreate_key != key):
+                return key, "conflict", False
+            row = self._conn.execute("SELECT * FROM tasks WHERE task_key=?", (key,)).fetchone()
+            if recreate_key and self._conn.execute(
+                "SELECT 1 FROM task_attempts WHERE task_key=? AND attempt_id=?", (key, meta.get("attempt_id")),
+            ).fetchone():
+                return key, row["status"] if row else "expired", False
+            if not row and old and old["task_key"] == key:
+                if old["error_code"] == "GENERATION_UNCERTAIN":
+                    return key, "uncertain", False
+                if old["error_code"] == "SAFETY_REJECTED":
+                    return key, "rejected", False
+                if not recreate_key or old["attempt_id"] == meta.get("attempt_id"):
+                    return key, "expired", False
+            elif not row and known and not recreate_key:
+                return key, "expired", False
+            if row:
+                key = row["task_key"]
+                if row["user_hash"] != user_hash or row["item_id"] != item_id:
+                    return key, "conflict", False
+                previous = json.loads(row["meta"] or "{}")
+                if recreate_key == key and previous.get("attempt_id") != meta.get("attempt_id"):
+                    if row["error_code"] == "GENERATION_UNCERTAIN":
+                        return key, "uncertain", False
+                    if row["error_code"] == "SAFETY_REJECTED":
+                        return key, "rejected", False
+                if (recreate_key != key or previous.get("attempt_id") == meta.get("attempt_id") or
+                        row["status"] in ("queued", "processing") or
+                        (row["result_png"] is not None and not (
+                            row["status"] == "succeeded" and row["finished_at"] is not None and
+                            time.time() - row["finished_at"] > config.DOWNLOAD_TTL
+                        ))):
+                    return key, row["status"], False
+                self._conn.execute(
+                    "UPDATE tasks SET status='queued', created_at=?, started_at=NULL, finished_at=NULL, elapsed=0, "
+                    "result_png=NULL, result_json=NULL, error_code=NULL, error_message=NULL, meta=? WHERE task_key=?",
+                    (time.time(), json.dumps(meta), key),
+                )
+            else:
+                self._conn.execute(
+                    "INSERT INTO tasks (task_key, user_hash, item_id, status, created_at, meta) VALUES (?, ?, ?, 'queued', ?, ?)",
+                    (key, user_hash, item_id, time.time(), json.dumps(meta)),
+                )
+            if recreate_key:
+                self._conn.execute(
+                    "INSERT INTO task_attempts (task_key,attempt_id) VALUES (?,?)", (key, meta["attempt_id"]),
+                )
+            self._conn.execute(
+                "INSERT INTO pipeline (user_hash,item_id,image_url,stage,task_key,updated_at) VALUES (?,?,?,'generate',?,?) "
+                "ON CONFLICT(user_hash,item_id) DO UPDATE SET task_key=excluded.task_key,stage='generate', "
+                "precheck=CASE WHEN pipeline.image_url=excluded.image_url AND ? IS NULL THEN pipeline.precheck ELSE NULL END, "
+                "image_url=excluded.image_url,describe=NULL,error_code=NULL,updated_at=excluded.updated_at",
+                (user_hash, item_id, meta["image_url"], key, time.time(), recreate_key),
+            )
+            return key, "queued", True
+
+    def get_task_tombstone(self, key, user_hash):
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT item_id,error_code FROM task_tombstones WHERE task_key=? AND user_hash=?", (key, user_hash),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def recover_interrupted_tasks(self):
+        """单进程启动时收敛上次中断的任务，不重发可能已经计费的请求。"""
+        with self._write_tx():
+            self._conn.execute(
+                "UPDATE tasks SET status='failed', finished_at=?, "
+                "error_code=CASE WHEN result_png IS NOT NULL THEN 'TASK_FINALIZE_INTERRUPTED' "
+                "WHEN json_extract(meta,'$.generation_started')=1 OR "
+                "(status='processing' AND json_type(meta,'$.attempt_id') IS NULL) THEN 'GENERATION_UNCERTAIN' "
+                "ELSE 'TASK_LOST' END, error_message='任务在服务重启时中断' WHERE status IN ('queued','processing')",
+                (time.time(),),
+            )
+
+    def save_task_vision(self, task_key, meta):
+        with self._write_tx():
+            self._conn.execute("UPDATE tasks SET meta=? WHERE task_key=?", (json.dumps(meta), task_key))
+
+    def claim_generation_charge(self, task_key, user_hash):
+        """在调用上游前一次性登记生图；恢复已落库 PNG 不会进入此处。"""
+        day = datetime.datetime.now().strftime("%Y-%m-%d")
+        with self._write_tx():
+            row = self._conn.execute("SELECT meta FROM tasks WHERE task_key=?", (task_key,)).fetchone()
+            meta = json.loads(row["meta"] or "{}")
+            if meta.get("generation_started"):
+                return "GENERATION_UNCERTAIN"
+            if config.DAILY_QUOTA > 0:
+                quota = self._conn.execute("SELECT used FROM daily_quota WHERE user_hash=? AND day=?", (user_hash, day)).fetchone()
+                if quota and quota["used"] >= config.DAILY_QUOTA:
+                    return "DAILY_QUOTA"
+                self._conn.execute(
+                    "INSERT INTO daily_quota (user_hash,day,used) VALUES (?,?,1) "
+                    "ON CONFLICT(user_hash,day) DO UPDATE SET used=used+1", (user_hash, day),
+                )
+            meta["generation_started"] = True
+            self._conn.execute("UPDATE tasks SET meta=? WHERE task_key=?", (json.dumps(meta), task_key))
+            return ""
+
     def claim_failed_for_retry(self, task_key: str) -> bool:
-        """原子抢占 failed 任务进入 processing，防止并发 resume 重复调度。"""
+        """原子抢占 failed 任务进入 processing，防止并发 resume 重复调度。
+
+        仅在已有透明 PNG 时才允许补跑，避免对没有结果的失败任务空转或重复生图。
+        """
         with self._write_tx():
             cur = self._conn.execute(
                 "UPDATE tasks SET status='processing', started_at=?, error_code=NULL, error_message=NULL "
@@ -345,7 +480,19 @@ class Storage:
         audit_cutoff = now - (config.AUDIT_RETENTION_DAYS * 86400)
         quota_cutoff_day = (datetime.datetime.now() - datetime.timedelta(days=config.QUOTA_RETENTION_DAYS)).strftime("%Y-%m-%d")
         with self._write_tx():
-            cur_tasks = self._conn.execute("DELETE FROM tasks WHERE created_at < ?", (task_cutoff,))
+            self._conn.execute(
+                "INSERT INTO task_tombstones (user_hash,item_id,task_key,error_code,attempt_id) "
+                "SELECT t.user_hash,t.item_id,t.task_key,COALESCE(t.error_code,'TASK_EXPIRED'),json_extract(t.meta,'$.attempt_id') "
+                "FROM tasks t WHERE t.created_at < ? AND t.status IN ('succeeded','failed') AND t.task_key = "
+                "COALESCE((SELECT p.task_key FROM pipeline p WHERE p.user_hash=t.user_hash AND p.item_id=t.item_id), "
+                "(SELECT latest.task_key FROM tasks latest WHERE latest.user_hash=t.user_hash AND latest.item_id=t.item_id "
+                "ORDER BY latest.created_at DESC, latest.task_key DESC LIMIT 1)) "
+                "ON CONFLICT(user_hash,item_id) DO UPDATE SET task_key=excluded.task_key,error_code=excluded.error_code,attempt_id=excluded.attempt_id",
+                (task_cutoff,),
+            )
+            cur_tasks = self._conn.execute(
+                "DELETE FROM tasks WHERE created_at < ? AND status IN ('succeeded','failed')", (task_cutoff,),
+            )
             cur_png = self._conn.execute(
                 "UPDATE tasks SET result_png=NULL WHERE status='succeeded' AND finished_at IS NOT NULL AND finished_at < ? AND result_png IS NOT NULL",
                 (download_cutoff,),

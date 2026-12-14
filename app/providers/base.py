@@ -5,7 +5,7 @@
 """
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 
 @dataclass
@@ -29,6 +29,24 @@ class BaseProvider(ABC):
     """所有上游供应商的抽象基类。"""
 
     name: str = "base"
+
+    @abstractmethod
+    async def analyze_cloth(self, image_ref: str, channel: Optional[Dict[str, Any]] = None) -> dict:
+        """一次视觉调用同时完成安全预检与服装描述。
+
+        参数:
+            image_ref: 内联图片 data URI（data:image/jpeg;base64,...），由 image_prep 生成。
+                       不要传远程 URL：部分网关不会替非 OpenAI 模型拉取图片。
+            channel: 可选的视觉通道配置，形如 {"name","api_key","model","base_url"}。
+                      缺省时使用默认视觉配置。
+        返回:
+            {"safety_check": {...}, "cloth": {...}}
+        异常:
+            ProviderError。上游故障、输出无法解析时抛出，可触发降级；
+            安全拦截属于正常返回（safety_check.allow=False），不抛异常，
+            因此降级链路不会绕过内容安全判定。
+        """
+        raise NotImplementedError
 
     @abstractmethod
     async def generate_transparent(self, image_bytes: bytes, meta: Dict[str, Any]) -> TransparentResult:

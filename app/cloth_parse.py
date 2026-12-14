@@ -13,7 +13,8 @@ USER_PROMPT = "\n".join([
     "You are a professional garment recognition and structured parsing assistant.",
     "Return strict JSON only.",
     "Do not output Markdown, explanations, or extra text.",
-    "The input is a fashion item image URL. The subject may be clothing, shoes, or bags.",
+    "Inspect the attached fashion item image. The subject may be clothing, shoes, or bags.",
+    "If the image is missing or unreadable, set safety_check.allow=false, use reason '未收到图片', and leave cloth empty. Do not invent garment details.",
     "The background does not need to be pure white. Ignore non-fashion background objects and classify the main visible fashion item.",
     "Before garment parsing, perform a strict safety precheck.",
     "Reject the image if it contains any visible human face, portrait, nude or semi-nude body, sexual organ, erotic/suggestive pose, pornography, adult content, lingerie/underwear worn by a person, fetish content, or any sexualized content.",
@@ -165,7 +166,10 @@ def _bool(value, default=True):
 def normalize_safety(raw):
     """安全预检结果归一（Fail-Closed：绝不将模型拒绝的结果弱化为放行）。"""
     source = raw if isinstance(raw, dict) else {}
-    issues = [str(item).strip() for item in (source.get("issues") or []) if str(item or "").strip()][:5]
+    raw_issues = source.get("issues")
+    if not isinstance(raw_issues, list):
+        raw_issues = [raw_issues]
+    issues = [str(item).strip() for item in raw_issues if str(item or "").strip()][:5]
     reason = str(source.get("reason") or "").strip()[:200]
     has_face = _bool(source.get("has_face") or source.get("hasFace") or source.get("face") or source.get("visible_face") or source.get("visibleFace"), False)
     has_adult = _bool(source.get("has_adult_content") or source.get("hasAdultContent") or source.get("adult") or source.get("nsfw") or source.get("porn") or source.get("sexual") or source.get("erotic"), False)

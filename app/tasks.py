@@ -23,7 +23,8 @@ from .providers.base import BaseProvider, ProviderError, TransparentResult
 from .providers.registry import get_provider
 from .rate_limit import global_concurrency
 from .storage import storage
-from .url_guard import validate_image_url
+from .url_guard import download_image_safely, validate_image_url
+from .vision import analyze_with_fallback
 
 logger = logging.getLogger("wardrobe.tasks")
 _BACKGROUND_TASKS = set()
@@ -79,7 +80,7 @@ class TaskStore:
 
     def create(self, user_hash: str, item_id: str, image_bytes: bytes,
                meta: Dict[str, Any]) -> Task:
-        key = task_key()
+        key = task_key(user_hash, item_id)
         t = Task(
             key=key, user_hash=user_hash, item_id=item_id,
             status="queued", created_at=time.time(), meta=meta,
@@ -106,6 +107,9 @@ class TaskStore:
             error_message=row["error_message"],
             meta=json.loads(row["result_json"]) if row["result_json"] else {},
         )
+
+    def remember_image(self, key: str, image_bytes: bytes) -> None:
+        self._images[key] = image_bytes
 
     def take_image(self, key: str) -> Optional[bytes]:
         return self._images.pop(key, None)
@@ -135,17 +139,14 @@ async def run_task(key: str):
     t0 = time.time()
     storage.set_processing(key)
 
-    provider: BaseProvider
-    try:
-        provider = get_provider(config.PROVIDER)
-    except Exception as e:
-        elapsed = time.time() - t0
-        logger.exception("Provider init failed for task=%s: %s", key, e)
-        storage.set_failed(key, "PROVIDER_CONFIG", "上游服务配置异常", elapsed, keep_png=False)
-        storage.audit("task_failed", task_key=key, user_hash=audit_user, item_id=item_id,
-                      status="failed", error_code="PROVIDER_CONFIG", elapsed_ms=int(elapsed * 1000))
-        return
+    def make_provider() -> BaseProvider:
+        try:
+            return get_provider(config.PROVIDER)
+        except Exception as exc:
+            logger.exception("Provider init failed for task=%s", key)
+            raise ProviderError("PROVIDER_CONFIG", "上游服务配置异常", 500) from exc
 
+    provider = None
     await global_concurrency.acquire()
     try:
         try:
@@ -155,15 +156,24 @@ async def run_task(key: str):
             if not image_url:
                 raise ProviderError("NO_SOURCE_URL", "缺少原图地址，无法完成安全预检与描述", 400)
 
-            try:
-                safe_url = await validate_image_url(image_url)
-            except HTTPException:
-                raise ProviderError("BAD_IMAGE_URL", "原图地址不可访问", 400)
-
-            # 1. 先执行安全预检与描述（若同 URL 刚通过 /precheck 则直接复用，否则实时调用）
-            described = _try_reuse_precheck(user_hash, item_id, safe_url)
+            described = source_meta.get("vision_result")
             if described is None:
-                described = await provider.analyze_cloth(safe_url)
+                try:
+                    safe_url = await validate_image_url(image_url)
+                except HTTPException:
+                    raise ProviderError("BAD_IMAGE_URL", "原图地址不可访问", 400)
+                described = _try_reuse_precheck(user_hash, item_id, safe_url)
+            vision_channel = "cached"
+            if described is None:
+                provider = make_provider()
+                vision_bytes = image_bytes
+                if vision_bytes is None:
+                    # 补跑描述时内存原图可能已释放：重新走 SSRF 防护的安全下载
+                    try:
+                        vision_bytes, _, _ = await download_image_safely(safe_url)
+                    except HTTPException:
+                        raise ProviderError("BAD_IMAGE_URL", "原图地址不可访问", 400)
+                described, vision_channel = await analyze_with_fallback(vision_bytes, provider)
             safety = described.get("safety_check") or {}
             if not safety.get("allow", False):
                 elapsed = time.time() - t0
@@ -179,20 +189,40 @@ async def run_task(key: str):
                               error_code="SAFETY_REJECTED", elapsed_ms=int(elapsed * 1000))
                 return
 
-            # 2. 预检通过后再生成（或复用已有）透明 PNG
-            if row and row["result_png"]:
+            if not source_meta.get("vision_result"):
+                source_meta["vision_result"] = described
+                storage.save_task_vision(key, source_meta)
+
+            if row["result_png"] is not None:
                 png_bytes = bytes(row["result_png"])
             else:
-                result: TransparentResult = await provider.generate_transparent(
-                    image_bytes, {"mime": source_meta.get("mime", "image/png")}
-                )
+                provider = provider or make_provider()
+                charge_error = storage.claim_generation_charge(key, user_hash)
+                if charge_error:
+                    raise ProviderError(charge_error, "暂时无法提交生图", 429)
+                try:
+                    result: TransparentResult = await provider.generate_transparent(
+                        image_bytes, {"mime": source_meta.get("mime", "image/png")}
+                    )
+                except ProviderError as exc:
+                    if exc.code in ("UPSTREAM_TIMEOUT", "UPSTREAM_NETWORK", "UPSTREAM_502"):
+                        raise ProviderError("GENERATION_UNCERTAIN", "上游接单状态未知，请勿重复提交", 502) from exc
+                    raise
+                except Exception as exc:
+                    raise ProviderError("GENERATION_UNCERTAIN", "上游接单状态未知，请勿重复提交", 502) from exc
                 png_bytes = result.png_bytes
 
             if not is_valid_transparent_png(png_bytes):
-                raise ProviderError("INVALID_RESULT", "生成的透明图校验未通过", 502)
+                elapsed = time.time() - t0
+                storage.set_failed(key, "INVALID_RESULT", "生成的透明图校验未通过", elapsed)
+                storage.audit("task_failed", task_key=key, user_hash=audit_user, item_id=item_id,
+                              provider=config.PROVIDER, status="failed",
+                              error_code="INVALID_RESULT", elapsed_ms=int(elapsed * 1000))
+                return
+            if row["result_png"] is None:
+                storage.save_generated_png(key, png_bytes)
 
             elapsed = time.time() - t0
-            storage.set_succeeded(key, png_bytes, elapsed, described)
             storage.save_pipeline(
                 user_hash, item_id,
                 stage="done",
@@ -201,9 +231,11 @@ async def run_task(key: str):
                 describe=json.dumps(described, ensure_ascii=False),
                 error_code=None,
             )
+            storage.set_succeeded(key, png_bytes, elapsed, described)
             storage.audit("task_succeeded", task_key=key, user_hash=audit_user,
                           item_id=item_id, provider=config.PROVIDER,
-                          status="succeeded", elapsed_ms=int(elapsed * 1000))
+                          status="succeeded", elapsed_ms=int(elapsed * 1000),
+                          detail=f"vision_channel={vision_channel}")
         except ProviderError as e:
             elapsed = time.time() - t0
             storage.set_failed(key, e.code, e.message, elapsed, keep_png=True)

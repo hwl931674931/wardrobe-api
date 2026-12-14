@@ -29,6 +29,18 @@ The cloud function handles request creation, polling, and download only. Its exe
 
 A task becomes `succeeded` only after the safety check, image generation, transparent-PNG validation, and description have all succeeded. Image generation uses the configured image model. Precheck and description use the configured vision model.
 
+### Retry and task identity
+
+New task keys are derived from `user_hash` and `item_id`. Existing tasks keep their original keys. Replacing the source image uses a new service-side item identifier.
+
+- `POST /v1/wardrobe/transparent-tasks` is idempotent, even when the existing task has failed. The worker records image-generation quota only after safety and attribute analysis pass.
+- `POST /v1/wardrobe/items/{item_id}/resume` with the original `task_key` reuses the saved PNG and cached vision result without another generation charge. `GENERATE_NOT_READY` means keep polling; `NEED_GENERATE` means no usable PNG remains.
+- `POST /v1/wardrobe/transparent-tasks/recreate` requires explicit user confirmation and `item_id`, `image_url`, `recreate_task_key`, and a stable `attempt_id`. An attempt is never scheduled twice, and an available PNG is not regenerated. `GENERATION_UNCERTAIN` blocks resubmission; a safety rejection requires a different image.
+
+### Vision fallback
+
+The deployment example uses `gpt-6.2-sol` first and `gemini-4-neon` as the only fallback (`VISION_FALLBACK_CHAIN=openai,gemini`). Configure a separate `GEMINI_VISION_API_KEY` to enable the fallback; an empty key leaves only the primary channel. Network failures, timeouts, upstream 5xx, 401/403/429, and unusable responses can trigger a fallback. A content-safety rejection does not. Both vision channels use the same downscaled inline image; image generation still uses the original image and `gpt-image-2.6-flare`.
+
 ### Quick start
 
 ```bash
@@ -83,10 +95,10 @@ Create a task with `multipart/form-data`:
 
 ```text
 item_id=item_001
-image_url=https://example.com/source.jpg
+image_url=https://example.tcb.qcloud.la/source.jpg
 ```
 
-The image URL must use HTTPS and resolve to a public address. `ALLOWED_IMAGE_HOSTS` restricts accepted domains, for example `.tcb.qcloud.la,.myqcloud.com`. Direct upload remains disabled unless `ALLOW_DIRECT_FILE_UPLOAD=true`.
+The image URL must use HTTPS on port 443 and resolve only to public addresses. `ALLOWED_IMAGE_HOSTS` is required in production. The current deployment allows `.tcb.qcloud.la` and `.myqcloud.com`; an empty value allows any public HTTPS host and should not be used in production. Direct upload stays disabled.
 
 The create request returns:
 
@@ -100,7 +112,7 @@ To replace only the description, call `/v1/wardrobe/describe` with `item_id`, `i
 
 ### Limits
 
-| Limit | Default |
+| Limit | Production value |
 |---|---|
 | Image generation per user per minute | 20 |
 | Vision calls per user per minute | 30 |
@@ -114,7 +126,7 @@ To replace only the description, call `/v1/wardrobe/describe` with `item_id`, `i
 | Upstream request timeout | 180 seconds |
 | Result retention | 24 hours |
 
-Only transparent-task creation consumes the image-generation quota. Precheck, description, and resume consume the separate vision quota. A request rejected by a per-minute limit does not consume the daily quota.
+Image generation consumes its daily quota when the worker is ready to call the image provider. Standalone precheck, description, and legacy resume without `task_key` use the separate vision quota. A request rejected by a per-minute limit does not consume the daily quota.
 
 ### Configuration
 
@@ -126,6 +138,19 @@ ARCAI_VISION_API_KEY
 ARCAI_VISION_MODEL
 RELAY_SIGNING_SECRET
 TASK_SIGNING_SECRET
+ALLOWED_IMAGE_HOSTS=.tcb.qcloud.la,.myqcloud.com
+```
+
+Production also sets these values explicitly instead of relying on code defaults:
+
+```text
+TRUSTED_IP_HEADER=x-real-ip
+READ_RATE_LIMIT_PER_MIN=60
+IP_RATE_LIMIT_PER_MIN=300
+VISION_RATE_LIMIT_PER_MIN=30
+VISION_DAILY_QUOTA=300
+ENABLE_DOCS=false
+ALLOW_DIRECT_FILE_UPLOAD=false
 ```
 
 If `ARCAI_VISION_API_KEY` is empty, vision calls use `ARCAI_IMAGE_API_KEY`. `ARCAI_VISION_MODEL` is still required. Generate signing secrets with:
@@ -153,8 +178,9 @@ Task state is stored in the local database at `DATA_DIR`, defaulting to `/app/da
 ### Security notes
 
 - Do not commit `.env` or place API keys in the image.
-- Keep API documentation disabled in production.
-- Run the service behind a reverse proxy and pass the client address in `X-Real-IP`.
-- Private, loopback, and link-local image targets are rejected, and redirects are checked before use.
+- Keep API documentation and direct file upload disabled in production.
+- Set `ALLOWED_IMAGE_HOSTS` before exposing the service. Do not leave it empty.
+- Run the service behind a reverse proxy, bind it to loopback, and pass the client address in `X-Real-IP`.
+- Private, loopback, and link-local image targets are rejected, and every redirect is checked before use.
 - PNG results are validated for the PNG signature, alpha channel, and real transparent pixels.
 - The image runs one worker. Scale horizontally only after moving the in-memory source-image handoff and concurrency gate to shared infrastructure.

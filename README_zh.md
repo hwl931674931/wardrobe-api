@@ -29,6 +29,20 @@
 
 只有安全检查、生图、透明 PNG 校验和描述全部成功，任务才会变成 `succeeded`。生图使用配置的图像模型，预检和描述使用配置的视觉模型。
 
+### 重试与任务标识
+
+新任务 key 由服务端根据 `user_hash` 和 `item_id` 派生，已存在的旧任务保留原 key。同一件衣物仅在更换原图时使用新的服务端条目标识。
+
+- `POST /v1/wardrobe/transparent-tasks`：幂等提交，已有任务只返回其状态，失败也不会自动重建。安全检查和属性解析通过后，后台才登记生图额度。
+- `POST /v1/wardrobe/items/{item_id}/resume`：传原 `task_key` 即可恢复，复用透明 PNG 与已保存的视觉结果，不扣生图额度。`GENERATE_NOT_READY` 表示继续轮询；`NEED_GENERATE` 表示没有可复用的图。
+- `POST /v1/wardrobe/transparent-tasks/recreate`：仅在用户确认后提交 `item_id`、`image_url`、`recreate_task_key` 和稳定的 `attempt_id`。同一 `attempt_id` 不重复排队；有可用 PNG 时不重生。`GENERATION_UNCERTAIN` 表示上游接单结果未知，不能重发；安全拒绝需更换原图。
+
+部署使用单 worker，并保留 SQLite 数据卷、`TASK_SIGNING_SECRET`。衣橱网关接入时保持 `ONE_TIME_DOWNLOAD=false`，使云端转存失败后仍可下载原结果。
+
+### 视觉兜底
+
+部署示例使用 `gpt-6.2-sol` 主用、`gemini-4-neon` 唯一兜底（`VISION_FALLBACK_CHAIN=openai,gemini`）。需配置独立的 `GEMINI_VISION_API_KEY`；留空时只走主通道。网络错误、超时、上游 5xx、401/403/429 或无效视觉结果可以触发切换，内容安全拒绝不会切换。两个视觉通道复用同一张降采样后的内联图片；生图仍使用原图和 `gpt-image-2.6-flare`。
+
 ### 快速开始
 
 ```bash

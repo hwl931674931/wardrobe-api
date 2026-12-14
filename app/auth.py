@@ -96,10 +96,10 @@ def verify_relay_token(token: str, user_hash: str, item_id: str) -> Optional[dic
     return payload
 
 
-def task_key() -> str:
-    """256 位随机任务 key（urlsafe，64 字符 hex）。"""
-    import secrets
-    return secrets.token_hex(32)
+def task_key(user_hash: str, item_id: str) -> str:
+    """同一用户、同一衣物条目的任务 key 固定，失败重试不会换成另一张图。"""
+    material = f"{user_hash}\n{item_id}".encode("utf-8")
+    return hmac.new(config.TASK_SIGNING_SECRET.encode(), material, hashlib.sha256).hexdigest()
 
 
 def sign_user_hash(openid_hash: str) -> str:

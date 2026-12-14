@@ -11,6 +11,8 @@ RUN pip install --no-cache-dir --timeout 300 --retries 10 \
     -r requirements.txt
 
 COPY app ./app
+# 视觉模型对比工具（docker run ... python -m scripts.vision_bench）
+COPY scripts ./scripts
 
 # 创建非特权用户并授权数据目录（最小权限原则）
 RUN useradd --system --create-home --uid 10001 appuser \

@@ -34,6 +34,49 @@ ARCAI_IMAGE_MODEL = _get("ARCAI_IMAGE_MODEL", "gpt-image-2.6-flare")
 ARCAI_VISION_API_KEY = _get("ARCAI_VISION_API_KEY", "") or ARCAI_IMAGE_API_KEY
 ARCAI_VISION_MODEL = _get("ARCAI_VISION_MODEL", "")
 
+
+def _vision_channels():
+    """解析视觉降级通道链。
+
+    VISION_FALLBACK_CHAIN 形如 "openai,gemini,cn"，每段对应一组：
+      <PREFIX>_VISION_API_KEY / <PREFIX>_VISION_MODEL / <PREFIX>_BASE_URL
+    首段默认复用 ARCAI_VISION_*，保证未配置降级时行为不变。
+    """
+    raw = _get("VISION_FALLBACK_CHAIN", "")
+    names = [n.strip().lower() for n in raw.split(",") if n.strip()]
+    if not names:
+        names = ["openai"]
+
+    channels = []
+    for idx, name in enumerate(names):
+        upper = name.upper()
+        if idx == 0:
+            key = ARCAI_VISION_API_KEY
+            model = ARCAI_VISION_MODEL
+            base = ARCAI_BASE_URL
+        else:
+            key = _get(f"{upper}_VISION_API_KEY", "")
+            model = _get(f"{upper}_VISION_MODEL", "")
+            base = _get(f"{upper}_BASE_URL", "") or ARCAI_BASE_URL
+        if not key or not model:
+            # 缺 key 或模型的通道直接跳过，避免运行时才发现不可用
+            continue
+        channels.append({"name": name, "api_key": key, "model": model, "base_url": base.rstrip("/")})
+    return tuple(channels)
+
+
+VISION_CHANNELS = _vision_channels()
+# 视觉调用失败时是否允许降级到下一个通道
+VISION_FALLBACK_ENABLED = _get_bool("VISION_FALLBACK_ENABLED", True)
+# 一次视觉分析（含所有降级通道）的总时间预算（秒），实际取 min(本值, UPSTREAM_TIMEOUT)
+VISION_TOTAL_BUDGET = int(_get("VISION_TOTAL_BUDGET", "90"))
+# 首通道占用总预算的比例，其余通道平分剩余时间
+VISION_PRIMARY_BUDGET_RATIO = float(_get("VISION_PRIMARY_BUDGET_RATIO", "0.6"))
+# ===== 视觉图片内联传输 =====
+# 实测 gemini-4-neon 可能读不到 HTTPS 图片引用；统一降采样并用 Base64 data URI 内联。
+VISION_INLINE_MAX_EDGE = int(_get("VISION_INLINE_MAX_EDGE", "1024"))
+VISION_INLINE_JPEG_QUALITY = int(_get("VISION_INLINE_JPEG_QUALITY", "82"))
+
 # ===== 认证/签名密钥（云函数与 FastAPI 两端共用，需一致）=====
 TASK_SIGNING_SECRET = _get("TASK_SIGNING_SECRET", "")
 RELAY_SIGNING_SECRET = _get("RELAY_SIGNING_SECRET", "")

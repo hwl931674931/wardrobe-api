@@ -12,6 +12,8 @@ from PIL import Image
 from . import config
 
 ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
+# 与 aiGateway 保持同一像素上限，避免 API 判成功后在网关端被拒并陷入死循环。
+MAX_RESULT_PIXELS = 6 * 1024 * 1024
 
 
 def _apply_pixel_limit():
@@ -23,9 +25,12 @@ _apply_pixel_limit()
 
 
 def is_valid_transparent_png(data: bytes, min_dimension: int = 16) -> bool:
-    """校验是否为可解析的、带真实透明通道的 PNG。
+    """校验是否为可解析的、带真实透明背景与清晰主体的 PNG。
 
-    「真实 Alpha 通道」：不是所有像素 alpha=255 的假透明，也不是白底图。
+    与云函数 aiGateway 的 validateTransparentImage 保持同一标准：
+    - 像素总数不超过 MAX_RESULT_PIXELS（6M）
+    - 透明像素（alpha <= 8）>= 2%，不透明主体像素（alpha >= 224）>= 3%
+    - 四角各 8%×8% 区域内至少 50% 为透明背景，拦截仅有边缘羽化的白底成图
     """
     _apply_pixel_limit()
     if len(data) < 24 or len(data) > config.MAX_RESULT_PNG_BYTES:
@@ -38,7 +43,7 @@ def is_valid_transparent_png(data: bytes, min_dimension: int = 16) -> bool:
             if img.format != "PNG":
                 return False
             w, h = img.size
-            if w < min_dimension or h < min_dimension or max(w, h) > config.MAX_DIMENSION:
+            if w < min_dimension or h < min_dimension or max(w, h) > config.MAX_DIMENSION or w * h > MAX_RESULT_PIXELS:
                 return False
             img.verify()
     except Exception:
@@ -52,11 +57,24 @@ def is_valid_transparent_png(data: bytes, min_dimension: int = 16) -> bool:
                 return False
             rgba = img.convert("RGBA")
             w, h = rgba.size
-            if w < min_dimension or h < min_dimension or max(w, h) > config.MAX_DIMENSION:
+            if w < min_dimension or h < min_dimension or max(w, h) > config.MAX_DIMENSION or w * h > MAX_RESULT_PIXELS:
                 return False
             alpha_band = rgba.getchannel("A")
             histogram = alpha_band.histogram()
-            return sum(histogram[:255]) > 0
+            pixels = w * h
+            transparent = sum(histogram[:9])
+            visible = sum(histogram[224:])
+            if transparent < pixels * 0.02 or visible < pixels * 0.03:
+                return False
+            cw = max(1, int(w * 0.08))
+            ch = max(1, int(h * 0.08))
+            corner_threshold = cw * ch * 0.5
+            for top in (0, h - ch):
+                for left in (0, w - cw):
+                    corner_hist = alpha_band.crop((left, top, left + cw, top + ch)).histogram()
+                    if sum(corner_hist[:9]) < corner_threshold:
+                        return False
+            return True
     except Exception:
         return False
 
