@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
+
+## [v0.1.0] - 2026-12-24
+
+Initial public release.
+
+### Added
+- FastAPI service for wardrobe image prechecks, transparent PNG/WebP generation, and structured garment descriptions with HMAC-signed relay authentication, SSRF protection, rate limits, and quotas.
+- Dual licensing: **GNU AGPL-3.0** (LICENSE) + commercial license (COMMERCIAL-LICENSE.md).
+- Environment-driven upstream configuration (ARCAI_BASE_URL, no hardcoded real API endpoints).
+- GitHub Actions CI (.github/workflows/ci.yml) running python -m pytest -v (62 tests) on Python 3.11 and 3.12, plus .env tracking check.
+- Compatibility table: works with the [wardrobe](https://github.com/hwl931674931/wardrobe) Mini Program 0.1.x.
+
+### API contract (v0.1.x)
+- POST /v1/wardrobe/precheck
+- POST /v1/wardrobe/transparent-tasks, GET /v1/wardrobe/transparent-tasks/{taskKey}, POST /v1/wardrobe/transparent-tasks/recreate
+- POST /v1/wardrobe/items/{item_id}/resume
+- POST /v1/wardrobe/describe
+- Requests are authenticated with short-lived HMAC tokens signed with RELAY_SIGNING_SECRET.
+
+[v0.1.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v0.1.0
