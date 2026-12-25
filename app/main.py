@@ -20,7 +20,15 @@ from fastapi.responses import JSONResponse, Response
 
 from . import config
 from .auth import extract_bearer_token, sign_user_hash, task_key, verify_relay_token
+from .http_helpers import (
+    check_image_bytes as _check_image_bytes,
+    client_ip as _client_ip,
+    validate_item_id as _validate_item_id,
+    validate_task_key as _validate_task_key,
+    validate_user_hash as _validate_user_hash,
+)
 from .metrics import metrics
+from .pipeline_view import pipeline_view as _pipeline_view, precheck_passed as _precheck_passed
 from .png_check import image_info, is_valid_transparent_png
 from .providers.arcai import close_http_client
 from .providers.base import ProviderError
@@ -92,39 +100,6 @@ async def _security_headers(request: Request, call_next):
     return response
 
 
-def _client_ip(request: Request) -> str:
-    """读取反代覆盖注入的可信 IP 头（默认 X-Real-IP），不盲信可伪造的 X-Forwarded-For 首值。"""
-    header_name = config.TRUSTED_IP_HEADER
-    if header_name:
-        val = (request.headers.get(header_name) or "").strip()
-        if val:
-            if header_name == "x-forwarded-for":
-                return val.split(",")[-1].strip()
-            return val
-    return request.client.host if request.client else "unknown"
-
-
-def _validate_item_id(item_id: str) -> str:
-    val = (item_id or "").strip()
-    if not _SAFE_ID_RE.match(val):
-        raise HTTPException(400, detail={"code": "BAD_ITEM_ID", "message": "item_id 格式无效"})
-    return val
-
-
-def _validate_user_hash(user_hash: Optional[str]) -> str:
-    val = (user_hash or "").strip()
-    if not _SAFE_ID_RE.match(val):
-        raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "凭证无效或已过期"})
-    return val
-
-
-def _validate_task_key(key: str) -> str:
-    val = (key or "").strip()
-    if not _TASK_KEY_RE.match(val):
-        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "任务不存在"})
-    return val
-
-
 def _verified_payload(authorization: Optional[str], user_hash: Optional[str], item_id: str) -> tuple:
     clean_user = _validate_user_hash(user_hash)
     token = extract_bearer_token(authorization)
@@ -177,26 +152,6 @@ def _consume_action(
         raise HTTPException(429, detail={"code": "RATE_LIMITED", "message": "请求受限，请稍后再试"})
 
 
-def _check_image_bytes(content: bytes) -> tuple:
-    if len(content) == 0:
-        raise HTTPException(400, detail={"code": "EMPTY_FILE", "message": "空文件"})
-    if len(content) > config.MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            413,
-            detail={"code": "FILE_TOO_LARGE", "message": f"文件超过 {config.MAX_UPLOAD_BYTES // 1024 // 1024} MB"},
-        )
-    info = image_info(content)
-    if info is None:
-        raise HTTPException(400, detail={"code": "BAD_IMAGE", "message": "无法解析的图片"})
-    w, h, _, _ = info
-    if max(w, h) > config.MAX_DIMENSION:
-        raise HTTPException(
-            400,
-            detail={"code": "DIMENSION_TOO_LARGE", "message": f"图片最长边超过 {config.MAX_DIMENSION}"},
-        )
-    return info
-
-
 async def _load_task_image(file: Optional[UploadFile], image_url: str):
     if file is not None and config.ALLOW_DIRECT_FILE_UPLOAD:
         content = await _read_upload_limited(file)
@@ -236,37 +191,6 @@ async def _analyze(image_bytes: bytes) -> dict:
             raise HTTPException(e.status, detail={"code": e.code, "message": e.message})
     finally:
         global_concurrency.release()
-
-
-def _precheck_passed(row: Optional[dict]) -> bool:
-    if not row or row.get("error_code") == "SAFETY_REJECTED":
-        return False
-    raw = row.get("precheck")
-    if not raw:
-        return False
-    try:
-        parsed = json.loads(raw)
-    except Exception:
-        return False
-    if not isinstance(parsed, dict):
-        return False
-    if isinstance(parsed.get("safety_check"), dict):
-        return parsed["safety_check"].get("allow") is True
-    return parsed.get("allow") is True
-
-
-def _pipeline_view(row: dict) -> dict:
-    def load(value):
-        return json.loads(value) if value else None
-    return {
-        "itemId": row["item_id"],
-        "stage": row["stage"],
-        "imageUrl": row["image_url"],
-        "precheck": load(row["precheck"]),
-        "taskKey": row["task_key"],
-        "describe": load(row["describe"]),
-        "errorCode": row["error_code"],
-    }
 
 
 @app.get("/health")
