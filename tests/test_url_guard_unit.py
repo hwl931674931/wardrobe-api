@@ -6,6 +6,7 @@ import asyncio
 from fastapi import HTTPException
 import pytest
 
+from app import url_guard
 from app.url_guard import validate_image_url
 
 
@@ -24,7 +25,8 @@ from app.url_guard import validate_image_url
         "https://cdn.example.com:8443/a.png",
     ],
 )
-def test_validate_image_url_rejects_ssrf_and_non_standard_targets(bad_url: str):
+def test_validate_image_url_rejects_ssrf_and_non_standard_targets(bad_url: str, monkeypatch):
+    monkeypatch.setattr(url_guard, "_resolve_host_ips", lambda host, port: ["127.0.0.1"])
     with pytest.raises(HTTPException) as exc:
         asyncio.run(validate_image_url(bad_url))
     assert exc.value.status_code == 400
