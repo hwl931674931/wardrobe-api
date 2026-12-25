@@ -1,3 +1,10 @@
+[project]
+name = "wardrobe-api"
+version = "1.0.0"
+description = "Self-hosted FastAPI relay for transparent wardrobe garment processing, vision prechecks, and structured clothing descriptions."
+requires-python = ">=3.11"
+license = { text = "AGPL-3.0-only" }
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
