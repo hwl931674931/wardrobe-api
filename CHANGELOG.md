@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [v1.0.0] - 2026-12-25
+
+First stable production milestone! Full API parity with `wardrobe` Mini Program `v1.0.x`.
+
+### Highlights
+- Modularized `app/main.py` by extracting `app/http_helpers.py` (client IP, ID validation, image checks) and `app/pipeline_view.py` (precheck & pipeline formatting).
+- Expanded automated offline test suite to **136 pytest tests** covering authentication enforcement across all routes, `/health` & `/health/ready` & `/health/metrics`, all 3 pluggable providers (`arcai`, `openai_compat`, `aliyun_dashscope`), studio alpha matting, SQLite WAL storage, vision fallback, and `env_doctor`.
+- Added production ops documentation (`docs/api-contract.md`, `docs/production-checklist.md`, `docs/upgrade-v1.md`, `Makefile`, and `pyproject.toml` v1.0.0 package metadata).
+
 ## [v0.4.0] - 2026-12-25
 
 ### Added
@@ -41,6 +50,7 @@ Initial public release.
 - POST /v1/wardrobe/describe
 - Requests are authenticated with short-lived HMAC tokens signed with RELAY_SIGNING_SECRET.
 
+[v1.0.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.0.0
 [v0.4.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v0.4.0
 [v0.3.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v0.3.0
 [v0.2.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v0.2.0
