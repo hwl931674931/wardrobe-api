@@ -1,0 +1,26 @@
+name: Bug Report / Bug 反馈
+description: Report a reproducible issue in wardrobe-api
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "⚠️ Do not paste `.env`, API keys, or signing secrets. Report vulnerabilities privately via SECURITY.md."
+  - type: textarea
+    id: description
+    attributes:
+      label: Description / 问题描述
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version & Environment / 版本与运行环境
+      placeholder: "wardrobe-api v0.2.0, Python 3.11, Docker"
+    validations:
+      required: true
