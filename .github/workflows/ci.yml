@@ -25,10 +25,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
-      - name: Verify no private .env tracked
+      - name: Verify no private .env or hardcoded hosts tracked
         run: |
           if git ls-files --error-unmatch .env >/dev/null 2>&1; then
             echo ".env must not be tracked in git"
+            exit 1
+          fi
+          if git grep -En 'arcaiapi\.com|apis\.tianapi\.com|dashscope\.aliyuncs\.com|sk-[A-Za-z0-9_-]{20,}' -- ':!.github/workflows/ci.yml'; then
+            echo "Hardcoded upstream host or secret detected"
             exit 1
           fi
       - name: Run tests
