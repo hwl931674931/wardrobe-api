@@ -27,6 +27,7 @@ from .http_helpers import (
     validate_task_key as _validate_task_key,
     validate_user_hash as _validate_user_hash,
 )
+from .logging_config import bind_request_id, configure_logging, unbind_request_id
 from .metrics import metrics
 from .pipeline_view import pipeline_view as _pipeline_view, precheck_passed as _precheck_passed
 from .png_check import image_info, is_valid_transparent_png
@@ -35,6 +36,7 @@ from .providers.base import ProviderError
 from .providers.registry import get_provider
 from .rate_limit import global_concurrency
 from .request_id import sanitize_or_create_request_id
+from .shutdown import shutdown_coordinator
 from .storage import storage
 from .tasks import schedule, task_store
 from .url_guard import download_image_safely
@@ -49,6 +51,7 @@ _UPLOAD_CHUNK_SIZE = 65536
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    configure_logging(config.LOG_FORMAT, config.LOG_LEVEL)
     if not config.ALLOWED_IMAGE_HOSTS:
         logger.warning("ALLOWED_IMAGE_HOSTS is empty; consider restricting image hosts in production.")
 
@@ -70,12 +73,13 @@ async def _lifespan(_app: FastAPI):
             await cleanup_task
         except asyncio.CancelledError:
             pass
+        await shutdown_coordinator.drain(timeout=10.0)
         await close_http_client()
 
 
 app = FastAPI(
     title="饭饭OOTD 透明图中转",
-    version="1.0.0",
+    version="1.1.0",
     docs_url="/docs" if config.ENABLE_DOCS else None,
     redoc_url="/redoc" if config.ENABLE_DOCS else None,
     openapi_url="/openapi.json" if config.ENABLE_DOCS else None,
@@ -87,8 +91,12 @@ app = FastAPI(
 async def _security_headers(request: Request, call_next):
     req_id = sanitize_or_create_request_id(request.headers.get("x-request-id"))
     request.state.request_id = req_id
+    ctx_token = bind_request_id(req_id)
     t0 = time.perf_counter()
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    finally:
+        unbind_request_id(ctx_token)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     metrics.inc("http_requests_total")
     metrics.inc(f"http_status_{response.status_code}")

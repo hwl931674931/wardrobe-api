@@ -15,6 +15,7 @@ import logging
 from typing import Any, Dict, Tuple
 
 from . import config
+from .circuit_breaker import vision_circuit_breaker
 from .image_prep import ImagePrepError, to_inline_data_uri
 from .providers.base import BaseProvider, ProviderError
 
@@ -71,6 +72,10 @@ async def analyze_with_fallback(image_bytes: bytes, provider: BaseProvider) -> T
 
     for idx, channel in enumerate(channels):
         name = channel.get("name", f"ch{idx}")
+        is_last = idx == len(channels) - 1
+        if fallback and not is_last and not vision_circuit_breaker.allow_request(name):
+            logger.warning("Vision channel=%s circuit open; skipping directly to next channel", name)
+            continue
         try:
             remaining = deadline - loop.time()
             if remaining <= 0:
@@ -80,12 +85,14 @@ async def analyze_with_fallback(image_bytes: bytes, provider: BaseProvider) -> T
                 result = await asyncio.wait_for(provider.analyze_cloth(image_ref, channel), timeout=budget)
             except asyncio.TimeoutError as exc:
                 raise ProviderError("UPSTREAM_TIMEOUT", "上游视觉模型超时", 504) from exc
+            vision_circuit_breaker.record_success(name)
             if idx > 0:
                 logger.warning("Vision fallback succeeded on channel=%s (attempt %d)", name, idx + 1)
             return result, name
         except ProviderError as e:
             last_error = e
-            is_last = idx == len(channels) - 1
+            if _is_fallbackable(e.code):
+                vision_circuit_breaker.record_failure(name)
             if not fallback or is_last or not _is_fallbackable(e.code):
                 logger.warning("Vision channel=%s failed code=%s; no further fallback", name, e.code)
                 raise

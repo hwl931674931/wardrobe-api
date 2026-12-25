@@ -56,6 +56,7 @@ def evaluate_readiness(env: dict[str, str] | None = None) -> dict[str, Any]:
     }
     ready = all(checks.values())
     return {
+        "version": "1.1.0",
         "status": "ready" if ready else "degraded",
         "ready": ready,
         "provider": provider,
