@@ -6,6 +6,7 @@
 3. .env 里把 PROVIDER=xxx
 业务代码统一通过 get_provider() 获取，不直接 import 具体类。
 """
+from .aliyun_dashscope import AliyunDashScopeProvider
 from .arcai import ArcAIProvider
 from .base import BaseProvider
 from .openai_compat import OpenAICompatProvider
@@ -13,6 +14,7 @@ from .openai_compat import OpenAICompatProvider
 PROVIDERS: "dict[str, type[BaseProvider]]" = {
     ArcAIProvider.name: ArcAIProvider,
     OpenAICompatProvider.name: OpenAICompatProvider,
+    AliyunDashScopeProvider.name: AliyunDashScopeProvider,
 }
 
 
