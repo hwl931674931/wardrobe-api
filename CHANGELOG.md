@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [v0.4.0] - 2026-12-25
+
+### Added
+- Wired `X-Request-ID` tracing (`app/request_id.py`) and HTTP request/latency counters (`app/metrics.py`) into FastAPI middleware, plus opt-in `GET /health/metrics` gated by `METRICS_ENABLED` (default `false`).
+- Added comprehensive offline test suites for middleware observability, `GlobalConcurrency` (`rate_limit`), SQLite WAL atomic storage (`storage`), Pillow inline preprocessing (`image_prep`), vision fallback routing (`vision`), `TaskStore` (`tasks`), provider registry (`registry`), and `config` parsing (**116 pytest tests passing**).
+- Updated `.env.example`, `README.md`, `README_zh.md`, and added `docs/observability.md` covering `openai_compat`, `aliyun_dashscope`, `/health/ready`, and `python -m app.env_doctor`.
+
 ## [v0.3.0] - 2026-12-25
 
 ### Added
@@ -34,4 +41,7 @@ Initial public release.
 - POST /v1/wardrobe/describe
 - Requests are authenticated with short-lived HMAC tokens signed with RELAY_SIGNING_SECRET.
 
+[v0.4.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v0.4.0
+[v0.3.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v0.3.0
+[v0.2.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v0.2.0
 [v0.1.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v0.1.0
