@@ -208,6 +208,6 @@ Dual-licensed under the [GNU AGPL-3.0](LICENSE) and a [commercial license](COMME
 
 | wardrobe-api | [wardrobe](https://github.com/hwl931674931/wardrobe) Mini Program |
 |---|---|
-| `v1.0.x` | `v1.0.x` (backward-compatible with `v0.1.x` – `v0.4.x`) |
+| `v1.1.x` | `v1.1.x` (backward-compatible with `v0.1.x` – `v1.0.x`) |
 
 More documentation: [API Contract](docs/api-contract.md) · [Error Codes](docs/api-error-codes.md) · [Observability](docs/observability.md) · [Providers](docs/providers.md) · [Production Checklist](docs/production-checklist.md) · [Security Hardening](docs/security-hardening.md) · [Upgrade to v1.0](docs/upgrade-v1.md)

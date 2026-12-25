@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [v1.1.0] - 2026-12-26
+
+Production resilience, structured observability, and graceful shutdown milestone.
+
+### Added
+- **Structured JSON Logging + Request-ID Correlation** (`app/logging_config.py`): zero-dependency `LOG_FORMAT=json` formatter binding `X-Request-ID` via `ContextVar` across every log line emitted during a request.
+- **Vision Channel Circuit Breaker** (`app/circuit_breaker.py`): thread-safe `CLOSED -> OPEN -> HALF_OPEN` breaker wired into `app/vision.py` so an unhealthy primary vision provider fails over immediately without burning timeout budget (safety rejections never trip the breaker).
+- **Graceful Shutdown Coordinator** (`app/shutdown.py`): tracks and cleanly drains in-flight async tasks during FastAPI lifespan shutdown.
+- **Machine-Readable Doctor & Versioned Readiness**: added `python -m app.env_doctor --json` and `version: "1.1.0"` in `GET /health/ready`.
+- Expanded offline pytest suite to **151 tests**.
+
 ## [v1.0.0] - 2026-12-25
 
 First stable production milestone! Full API parity with `wardrobe` Mini Program `v1.0.x`.
@@ -50,6 +61,7 @@ Initial public release.
 - POST /v1/wardrobe/describe
 - Requests are authenticated with short-lived HMAC tokens signed with RELAY_SIGNING_SECRET.
 
+[v1.1.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.1.0
 [v1.0.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.0.0
 [v0.4.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v0.4.0
 [v0.3.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v0.3.0
