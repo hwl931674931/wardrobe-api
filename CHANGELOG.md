@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [v0.3.0] - 2026-12-25
+
+### Added
+- Pluggable providers: `OpenAICompatProvider` (`PROVIDER=openai_compat`) and `AliyunDashScopeProvider` (`PROVIDER=aliyun_dashscope`), both zero-hardcoded-host and backed by pure Pillow studio matting (`app/alpha_matte.py`).
+- Pre-flight CLI `python -m app.env_doctor`, input validators (`app/validation.py`), `app/request_id.py`, and `app/quota_policy.py`.
+- Production reverse-proxy template (`docs/nginx-reverse-proxy.conf.example`), systemd deployment guide, provider authoring guide, security hardening checklist, and expanded pytest suite (84+ tests).
+
 ## [v0.2.0] - 2026-12-25
 
 ### Added
