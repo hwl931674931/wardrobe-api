@@ -8,7 +8,7 @@ First stable production milestone! Full API parity with `wardrobe` Mini Program 
 
 ### Highlights
 - Modularized `app/main.py` by extracting `app/http_helpers.py` (client IP, ID validation, image checks) and `app/pipeline_view.py` (precheck & pipeline formatting).
-- Expanded automated offline test suite to **136 pytest tests** covering authentication enforcement across all routes, `/health` & `/health/ready` & `/health/metrics`, all 3 pluggable providers (`arcai`, `openai_compat`, `aliyun_dashscope`), studio alpha matting, SQLite WAL storage, vision fallback, and `env_doctor`.
+- Expanded automated offline test suite to **145 pytest tests** covering authentication enforcement across all routes, `/health` & `/health/ready` & `/health/metrics`, all 3 pluggable providers (`arcai`, `openai_compat`, `aliyun_dashscope`), studio alpha matting, SQLite WAL storage, vision fallback, and `env_doctor`.
 - Added production ops documentation (`docs/api-contract.md`, `docs/production-checklist.md`, `docs/upgrade-v1.md`, `Makefile`, and `pyproject.toml` v1.0.0 package metadata).
 
 ## [v0.4.0] - 2026-12-25
