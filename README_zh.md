@@ -57,14 +57,25 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 启动前先把 `.env` 中的占位密钥替换掉。本地调试文档时设置 `ENABLE_DOCS=true`；生产环境默认关闭 `/docs`。
 
-Docker：
+Docker / Compose：
 
 ```bash
-docker build -t wardrobe-api .
-docker run --rm -p 8000:8000 --env-file .env -v wardrobe-data:/app/data wardrobe-api
+cp .env.example .env
+python -m app.env_doctor   # 启动前离线自检（不发外部请求）
+docker compose up -d --build
 ```
 
-容器监听 8000 端口，并以非 root 用户运行。
+容器监听 8000 端口（`docker-compose.yml` 默认仅绑定本机回环地址），并以非 root 用户运行。
+
+### 支持的供应商（Providers）
+
+在 `.env` 中通过 `PROVIDER` 切换上游引擎（代码不含任何硬编码真实域名）：
+
+| `PROVIDER` | 适用场景 | 参考文档 |
+| :--- | :--- | :--- |
+| `arcai` | 默认 OpenAI 兼容生图 + 视觉对话网关 | `.env.example` |
+| `openai_compat` | 通用 OpenAI 兼容端点 + 本地 Pillow 棚拍抠图（`app/alpha_matte.py`） | [docs/providers.md](docs/providers.md) |
+| `aliyun_dashscope` | 阿里云 DashScope 异步图生图 + 本地 Pillow 抠图 | [docs/providers.md](docs/providers.md) |
 
 ### 鉴权
 
@@ -87,7 +98,9 @@ user_hash: <64 位小写 SHA-256 hex>
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| `GET` | `/health` | 健康检查 |
+| `GET` | `/health` | 存活健康检查（不泄露内部配置） |
+| `GET` | `/health/ready` | 就绪检查（密钥、`DATA_DIR` 可写性与 Provider 配置） |
+| `GET` | `/health/metrics` | 可选内存监控指标（默认关闭，仅 `METRICS_ENABLED=true` 开启） |
 | `POST` | `/v1/wardrobe/precheck` | 单独执行安全预检 |
 | `POST` | `/v1/wardrobe/transparent-tasks` | 创建透明图任务 |
 | `GET` | `/v1/wardrobe/transparent-tasks/{taskKey}` | 查询任务状态和描述 |
