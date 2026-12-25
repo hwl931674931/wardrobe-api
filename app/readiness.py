@@ -32,11 +32,20 @@ def _is_dir_writable(path_str: str) -> bool:
 def evaluate_readiness(env: dict[str, str] | None = None) -> dict[str, Any]:
     """Check runtime readiness without ever exposing secrets or raw env values."""
     src = os.environ if env is None else env
+    provider = str(src.get("PROVIDER", getattr(config, "PROVIDER", "arcai")) or "arcai").strip().lower()
     relay_secret = str(src.get("RELAY_SIGNING_SECRET", getattr(config, "RELAY_SIGNING_SECRET", "")) or "").strip()
     task_secret = str(src.get("TASK_SIGNING_SECRET", getattr(config, "TASK_SIGNING_SECRET", "")) or "").strip()
-    base_url = str(src.get("ARCAI_BASE_URL", getattr(config, "ARCAI_BASE_URL", "")) or "").strip()
-    image_key = str(src.get("ARCAI_IMAGE_API_KEY", getattr(config, "ARCAI_IMAGE_API_KEY", "")) or "").strip()
     data_dir = str(src.get("DATA_DIR", getattr(config, "DATA_DIR", "/app/data")) or "/app/data").strip()
+
+    if provider == "openai_compat":
+        base_url = str(src.get("OPENAI_COMPAT_BASE_URL", "") or "").strip()
+        image_key = str(src.get("OPENAI_COMPAT_API_KEY", "") or "").strip()
+    elif provider == "aliyun_dashscope":
+        base_url = str(src.get("ALIYUN_IMAGE_BASE_URL", "") or "").strip()
+        image_key = str(src.get("ALIYUN_API_KEY", "") or "").strip()
+    else:
+        base_url = str(src.get("ARCAI_BASE_URL", getattr(config, "ARCAI_BASE_URL", "")) or "").strip()
+        image_key = str(src.get("ARCAI_IMAGE_API_KEY", getattr(config, "ARCAI_IMAGE_API_KEY", "")) or "").strip()
 
     checks = {
         "relay_signing_secret": len(relay_secret) >= 16,
@@ -49,5 +58,6 @@ def evaluate_readiness(env: dict[str, str] | None = None) -> dict[str, Any]:
     return {
         "status": "ready" if ready else "degraded",
         "ready": ready,
+        "provider": provider,
         "checks": checks,
     }
