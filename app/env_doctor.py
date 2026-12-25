@@ -8,6 +8,7 @@ import os
 import sys
 from typing import Any
 
+from app.health_summary import build_posture_summary
 from app.readiness import evaluate_readiness
 
 
@@ -27,6 +28,7 @@ def run_env_doctor(env: dict[str, str] | None = None) -> dict[str, Any]:
         "ok": readiness["ready"],
         "checks": readiness["checks"],
         "warnings": warnings,
+        "posture": build_posture_summary(src),
     }
 
 
