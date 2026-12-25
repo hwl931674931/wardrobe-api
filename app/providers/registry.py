@@ -8,9 +8,11 @@
 """
 from .arcai import ArcAIProvider
 from .base import BaseProvider
+from .openai_compat import OpenAICompatProvider
 
 PROVIDERS: "dict[str, type[BaseProvider]]" = {
     ArcAIProvider.name: ArcAIProvider,
+    OpenAICompatProvider.name: OpenAICompatProvider,
 }
 
 
