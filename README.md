@@ -195,4 +195,4 @@ Dual-licensed under the [GNU AGPL-3.0](LICENSE) and a [commercial license](COMME
 
 | wardrobe-api | [wardrobe](https://github.com/hwl931674931/wardrobe) Mini Program |
 |---|---|
-| `v0.1.x` | `v0.1.x` |
+| `v0.1.x` / `v0.2.x` | `v0.1.x` / `v0.2.x` |

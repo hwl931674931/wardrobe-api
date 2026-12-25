@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [v0.2.0] - 2026-12-25
+
+### Added
+- `docker-compose.yml` for one-command production deployment with loopback port binding and healthcheck.
+- `GET /health/ready` non-secret readiness check (`app/readiness.py`) and thread-safe in-memory metrics registry (`app/metrics.py`) with unit tests.
+- `pyproject.toml` (`pytest` & `ruff` config), CI sanitization check blocking hardcoded upstream hosts/keys, and community files (`CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, Issue/PR templates).
+
 ## [v0.1.0] - 2026-12-24
 
 Initial public release.

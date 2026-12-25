@@ -185,4 +185,4 @@ app/
 
 | wardrobe-api | [wardrobe](https://github.com/hwl931674931/wardrobe) 小程序 |
 |---|---|
-| `v0.1.x` | `v0.1.x` |
+| `v0.1.x` / `v0.2.x` | `v0.1.x` / `v0.2.x` |
