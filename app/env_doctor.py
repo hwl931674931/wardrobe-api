@@ -4,6 +4,7 @@ Verifies configuration completeness and production hardening without ever printi
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 from typing import Any
@@ -32,8 +33,12 @@ def run_env_doctor(env: dict[str, str] | None = None) -> dict[str, Any]:
     }
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
     report = run_env_doctor()
+    if "--json" in args:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if report["ok"] else 1
     for name, passed in report["checks"].items():
         print(f"{'PASS' if passed else 'FAIL'} [{name}]")
     for warn in report["warnings"]:
