@@ -55,14 +55,25 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 Replace the placeholder secrets in `.env` before starting. Set `ENABLE_DOCS=true` for local API docs; production keeps `/docs` disabled by default.
 
-Docker:
+Docker / Compose:
 
 ```bash
-docker build -t wardrobe-api .
-docker run --rm -p 8000:8000 --env-file .env -v wardrobe-data:/app/data wardrobe-api
+cp .env.example .env
+python -m app.env_doctor   # pre-flight check (no network calls)
+docker compose up -d --build
 ```
 
-The container listens on port 8000 and runs as a non-root user.
+The container listens on port 8000 (loopback-bound in `docker-compose.yml`) and runs as a non-root user.
+
+### Providers
+
+Select the upstream engine via `PROVIDER` in `.env` (no real upstream host is ever hardcoded):
+
+| `PROVIDER` | Use case | Docs |
+| :--- | :--- | :--- |
+| `arcai` | Default relay for OpenAI-compatible image + vision endpoints | `.env.example` |
+| `openai_compat` | Generic OpenAI-compatible gateway + local Pillow studio matting (`app/alpha_matte.py`) | [docs/providers.md](docs/providers.md) |
+| `aliyun_dashscope` | Aliyun DashScope async image-to-image (`X-DashScope-Async: enable`) + Pillow matting | [docs/providers.md](docs/providers.md) |
 
 ### Authentication
 
@@ -85,7 +96,9 @@ Sign `base64url(JSON payload)` with `RELAY_SIGNING_SECRET` using HMAC-SHA256:
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/health` | Service health check |
+| `GET` | `/health` | Service liveness check (no secrets exposed) |
+| `GET` | `/health/ready` | Readiness check (secrets, writable `DATA_DIR`, provider config) |
+| `GET` | `/health/metrics` | Opt-in in-memory counters (`METRICS_ENABLED=true` only) |
 | `POST` | `/v1/wardrobe/precheck` | Run the safety check only |
 | `POST` | `/v1/wardrobe/transparent-tasks` | Create a transparent-image task |
 | `GET` | `/v1/wardrobe/transparent-tasks/{taskKey}` | Read task status and description |
