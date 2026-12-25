@@ -16,7 +16,7 @@ import time
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from . import config
 from .auth import extract_bearer_token, sign_user_hash, task_key, verify_relay_token
@@ -262,6 +262,14 @@ def _pipeline_view(row: dict) -> dict:
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/health/ready")
+def health_ready():
+    from app.readiness import evaluate_readiness
+
+    report = evaluate_readiness()
+    return JSONResponse(status_code=200 if report["ready"] else 503, content=report)
 
 
 @app.post("/v1/wardrobe/items/{item_id}/resume")
