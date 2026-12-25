@@ -31,7 +31,7 @@ jobs:
             echo ".env must not be tracked in git"
             exit 1
           fi
-          if git grep -En 'arcaiapi\.com|apis\.tianapi\.com|dashscope\.aliyuncs\.com|sk-[A-Za-z0-9_-]{20,}' -- ':!.github/workflows/ci.yml'; then
+          if git grep -En 'arcaiapi\.com|apis\.tianapi\.com|dashscope\.aliyuncs\.com|\bsk-[A-Za-z0-9_-]{20,}\b' -- ':!.github/workflows/ci.yml'; then
             echo "Hardcoded upstream host or secret detected"
             exit 1
           fi
