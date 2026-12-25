@@ -13,3 +13,14 @@ os.environ.setdefault("ARCAI_IMAGE_API_KEY", "test-arcai-key")
 os.environ.setdefault("ARCAI_VISION_MODEL", "test-vision-model")
 os.environ.setdefault("ENABLE_DOCS", "false")
 os.environ.setdefault("ALLOW_DIRECT_FILE_UPLOAD", "false")
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _reset_vision_circuit_breaker():
+    from app.circuit_breaker import vision_circuit_breaker
+
+    vision_circuit_breaker.reset()
+    yield
+    vision_circuit_breaker.reset()
