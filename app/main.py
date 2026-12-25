@@ -20,11 +20,13 @@ from fastapi.responses import JSONResponse, Response
 
 from . import config
 from .auth import extract_bearer_token, sign_user_hash, task_key, verify_relay_token
+from .metrics import metrics
 from .png_check import image_info, is_valid_transparent_png
 from .providers.arcai import close_http_client
 from .providers.base import ProviderError
 from .providers.registry import get_provider
 from .rate_limit import global_concurrency
+from .request_id import sanitize_or_create_request_id
 from .storage import storage
 from .tasks import schedule, task_store
 from .url_guard import download_image_safely
@@ -75,7 +77,15 @@ app = FastAPI(
 
 @app.middleware("http")
 async def _security_headers(request: Request, call_next):
+    req_id = sanitize_or_create_request_id(request.headers.get("x-request-id"))
+    request.state.request_id = req_id
+    t0 = time.perf_counter()
     response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    metrics.inc("http_requests_total")
+    metrics.inc(f"http_status_{response.status_code}")
+    metrics.observe_ms("http_request_ms", elapsed_ms)
+    response.headers.setdefault("X-Request-ID", req_id)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -270,6 +280,13 @@ def health_ready():
 
     report = evaluate_readiness()
     return JSONResponse(status_code=200 if report["ready"] else 503, content=report)
+
+
+@app.get("/health/metrics")
+def health_metrics():
+    if not config.METRICS_ENABLED:
+        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Not Found"})
+    return metrics.snapshot()
 
 
 @app.post("/v1/wardrobe/items/{item_id}/resume")
