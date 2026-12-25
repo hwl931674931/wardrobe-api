@@ -204,8 +204,10 @@ Task state is stored in the local database at `DATA_DIR`, defaulting to `/app/da
 
 Dual-licensed under the [GNU AGPL-3.0](LICENSE) and a [commercial license](COMMERCIAL-LICENSE.md). If you modify this service and expose it over a network, you must offer the complete modified source to its users under AGPL-3.0; a commercial license is available for closed-source use.
 
-### Compatibility
+### Compatibility & Operations Docs
 
 | wardrobe-api | [wardrobe](https://github.com/hwl931674931/wardrobe) Mini Program |
 |---|---|
-| `v0.1.x` / `v0.2.x` | `v0.1.x` / `v0.2.x` |
+| `v1.0.x` | `v1.0.x` (backward-compatible with `v0.1.x` – `v0.4.x`) |
+
+More documentation: [API Contract](docs/api-contract.md) · [Error Codes](docs/api-error-codes.md) · [Observability](docs/observability.md) · [Providers](docs/providers.md) · [Production Checklist](docs/production-checklist.md) · [Security Hardening](docs/security-hardening.md) · [Upgrade to v1.0](docs/upgrade-v1.md)
