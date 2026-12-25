@@ -84,6 +84,8 @@ RELAY_SIGNING_SECRET = _get("RELAY_SIGNING_SECRET", "")
 # ===== 安全开关与边界配置 =====
 # 生产环境默认关闭 OpenAPI/Swagger 文档路由
 ENABLE_DOCS = _get_bool("ENABLE_DOCS", False)
+# 生产环境默认关闭内存指标端点（仅在需要内部监控时开启）
+METRICS_ENABLED = _get_bool("METRICS_ENABLED", False)
 # 生产环境默认关闭直接文件上传（仅联调时按需开启）
 ALLOW_DIRECT_FILE_UPLOAD = _get_bool("ALLOW_DIRECT_FILE_UPLOAD", False)
 # 允许下载原图的 HTTPS 域名白名单（逗号分隔，支持 .suffix 后缀匹配，如 .tcb.qcloud.la,.myqcloud.com）
