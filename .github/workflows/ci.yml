@@ -35,5 +35,7 @@ jobs:
             echo "Hardcoded upstream host or secret detected"
             exit 1
           fi
+      - name: Bytecode syntax check
+        run: python -m compileall -q app tests
       - name: Run tests
         run: python -m pytest -v
