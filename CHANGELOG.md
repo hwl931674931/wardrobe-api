@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [v1.2.0] - 2026-12-27
+
+Studio cutout polish, multi-worker Redis coordination, Prometheus/Grafana observability, and GHCR multi-arch container distribution.
+
+### Added
+- **Optional Redis Multi-Worker Coordination** (`app/redis_store.py`): when `REDIS_URL` or `REDIS_HOST` is configured, automatically shares hot task source-image cache across workers, enforces distributed sliding-window rate limits, and syncs vision circuit-breaker open state (`docker compose --profile multiworker up -d`). Gracefully degrades to zero-dependency SQLite single-worker mode when unconfigured.
+- **Prometheus Metrics Exposition & Grafana Dashboard**: `GET /health/metrics?format=prometheus` (or `Accept: text/plain`) outputs standard Prometheus v0.0.4 counters and latency histograms (`wardrobe_api_http_request_ms_bucket`); JSON snapshots now include `p50_ms` / `p95_ms` / `p99_ms` quantiles; ships import-ready [`docs/grafana-dashboard.json`](./docs/grafana-dashboard.json).
+- **Studio Alpha Matting Polish** (`app/alpha_matte.py`): added 1-px soft-edge anti-alias feathering, background color despill (de-fringing white halos on dark UI themes), and automatic tight crop with uniform centered studio padding (`center_and_pad_image`).
+- **CI Quality Gates & Automated Distribution**: CI enforces `ruff check`, `mypy`, and `pytest --cov=app --cov-fail-under=80` (**159 tests, 84% coverage**); added multi-arch (`linux/amd64`, `linux/arm64`) GHCR Docker workflow (`.github/workflows/docker-ghcr.yml`), Dependabot, and tag auto-release workflow.
+
 ## [v1.1.0] - 2026-12-26
 
 Production resilience, structured observability, and graceful shutdown milestone.
@@ -61,6 +71,7 @@ Initial public release.
 - POST /v1/wardrobe/describe
 - Requests are authenticated with short-lived HMAC tokens signed with RELAY_SIGNING_SECRET.
 
+[v1.2.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.2.0
 [v1.1.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.1.0
 [v1.0.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.0.0
 [v0.4.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v0.4.0

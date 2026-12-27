@@ -57,12 +57,14 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 启动前先把 `.env` 中的占位密钥替换掉。本地调试文档时设置 `ENABLE_DOCS=true`；生产环境默认关闭 `/docs`。
 
-Docker / Compose：
+Docker / Compose（支持直接拉取 GHCR 预构建多架构镜像或本地构建）：
 
 ```bash
 cp .env.example .env
 python -m app.env_doctor   # 启动前离线自检（不发外部请求）
-docker compose up -d --build
+docker compose pull && docker compose up -d
+# 可选多 Worker + Redis 分布式协调模式：
+# docker compose --profile multiworker up -d
 ```
 
 容器监听 8000 端口（`docker-compose.yml` 默认仅绑定本机回环地址），并以非 root 用户运行。
@@ -100,7 +102,7 @@ user_hash: <64 位小写 SHA-256 hex>
 |---|---|---|
 | `GET` | `/health` | 存活健康检查（不泄露内部配置） |
 | `GET` | `/health/ready` | 就绪检查（密钥、`DATA_DIR` 可写性与 Provider 配置） |
-| `GET` | `/health/metrics` | 可选内存监控指标（默认关闭，仅 `METRICS_ENABLED=true` 开启） |
+| `GET` | `/health/metrics` | 可选监控指标（JSON P50/P95/P99 分位或 `?format=prometheus`，附 `docs/grafana-dashboard.json`，仅 `METRICS_ENABLED=true` 开启） |
 | `POST` | `/v1/wardrobe/precheck` | 单独执行安全预检 |
 | `POST` | `/v1/wardrobe/transparent-tasks` | 创建透明图任务 |
 | `GET` | `/v1/wardrobe/transparent-tasks/{taskKey}` | 查询任务状态和描述 |
@@ -198,6 +200,6 @@ app/
 
 | wardrobe-api | [wardrobe](https://github.com/hwl931674931/wardrobe) 小程序 |
 |---|---|
-| `v1.1.x` | `v1.1.x`（向下兼容 `v0.1.x` – `v1.0.x`） |
+| `v1.2.x` | `v1.2.x`（向下兼容 `v0.1.x` – `v1.1.x`） |
 
 更多文档：[接口契约](docs/api-contract.md) · [错误码参考](docs/api-error-codes.md) · [可观测性](docs/observability.md) · [供应商适配](docs/providers.md) · [生产检查清单](docs/production-checklist.md) · [安全加固](docs/security-hardening.md) · [升级至 v1.0](docs/upgrade-v1.md)

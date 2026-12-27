@@ -55,12 +55,14 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 Replace the placeholder secrets in `.env` before starting. Set `ENABLE_DOCS=true` for local API docs; production keeps `/docs` disabled by default.
 
-Docker / Compose:
+Docker / Compose (prebuilt multi-arch GHCR image or local build):
 
 ```bash
 cp .env.example .env
 python -m app.env_doctor   # pre-flight check (no network calls)
-docker compose up -d --build
+docker compose pull && docker compose up -d
+# Optional multi-worker mode with bundled Redis coordinator:
+# docker compose --profile multiworker up -d
 ```
 
 The container listens on port 8000 (loopback-bound in `docker-compose.yml`) and runs as a non-root user.
@@ -98,7 +100,7 @@ Sign `base64url(JSON payload)` with `RELAY_SIGNING_SECRET` using HMAC-SHA256:
 |---|---|---|
 | `GET` | `/health` | Service liveness check (no secrets exposed) |
 | `GET` | `/health/ready` | Readiness check (secrets, writable `DATA_DIR`, provider config) |
-| `GET` | `/health/metrics` | Opt-in in-memory counters (`METRICS_ENABLED=true` only) |
+| `GET` | `/health/metrics` | Opt-in JSON quantiles or `?format=prometheus` (`METRICS_ENABLED=true` only; Grafana dashboard in `docs/grafana-dashboard.json`) |
 | `POST` | `/v1/wardrobe/precheck` | Run the safety check only |
 | `POST` | `/v1/wardrobe/transparent-tasks` | Create a transparent-image task |
 | `GET` | `/v1/wardrobe/transparent-tasks/{taskKey}` | Read task status and description |
@@ -208,6 +210,6 @@ Dual-licensed under the [GNU AGPL-3.0](LICENSE) and a [commercial license](COMME
 
 | wardrobe-api | [wardrobe](https://github.com/hwl931674931/wardrobe) Mini Program |
 |---|---|
-| `v1.1.x` | `v1.1.x` (backward-compatible with `v0.1.x` – `v1.0.x`) |
+| `v1.2.x` | `v1.2.x` (backward-compatible with `v0.1.x` – `v1.1.x`) |
 
 More documentation: [API Contract](docs/api-contract.md) · [Error Codes](docs/api-error-codes.md) · [Observability](docs/observability.md) · [Providers](docs/providers.md) · [Production Checklist](docs/production-checklist.md) · [Security Hardening](docs/security-hardening.md) · [Upgrade to v1.0](docs/upgrade-v1.md)
