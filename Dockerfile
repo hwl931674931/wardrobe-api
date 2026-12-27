@@ -2,12 +2,13 @@ FROM python:3.11.15-slim
 
 WORKDIR /app
 
-# 先复制依赖清单（利用缓存层）
+ARG PIP_INDEX_URL=https://pypi.org/simple
+
+# 先复制依赖清单（利用缓存层）；中国大陆构建可传 --build-arg PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 COPY requirements.txt .
 
-# 用阿里云 pip 源加速
 RUN pip install --no-cache-dir --timeout 300 --retries 10 \
-    -i https://mirrors.aliyun.com/pypi/simple/ \
+    -i "${PIP_INDEX_URL}" \
     -r requirements.txt
 
 COPY app ./app

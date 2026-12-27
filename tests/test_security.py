@@ -8,7 +8,6 @@ import io
 import json
 import os
 import secrets
-import socket
 import tempfile
 import time
 
@@ -23,14 +22,14 @@ os.environ["ARCAI_VISION_MODEL"] = "test-vision-model"
 os.environ["ENABLE_DOCS"] = "false"
 os.environ["ALLOW_DIRECT_FILE_UPLOAD"] = "false"
 
-import httpx
-from fastapi.testclient import TestClient
-from PIL import Image
-import pytest
+import httpx  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from PIL import Image  # noqa: E402
+import pytest  # noqa: E402
 
-from app import auth, cloth_parse, config, main, png_check, tasks, url_guard, vision
-from app.providers.base import BaseProvider, ProviderError, TransparentResult
-from app.storage import Storage
+from app import auth, cloth_parse, config, main, png_check, tasks, url_guard, vision  # noqa: E402
+from app.providers.base import BaseProvider, ProviderError, TransparentResult  # noqa: E402
+from app.storage import Storage  # noqa: E402
 
 
 def _make_png(width=32, height=32, transparent=True, fmt="PNG") -> bytes:
@@ -780,7 +779,9 @@ def test_task_key_is_stable_and_retry_paths_differ(client, monkeypatch, isolated
     monkeypatch.setattr(tasks, "get_provider", lambda name: mock_prov)
 
     url = "https://env.tcb.qcloud.la/wardrobe-items/u/stable.png"
-    headers = lambda: {"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u}
+
+    def headers():
+        return {"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u}
 
     r1 = client.post(
         "/v1/wardrobe/transparent-tasks",

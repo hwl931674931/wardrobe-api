@@ -29,7 +29,7 @@ class ImagePrepError(ValueError):
     """图片无法预处理（例如无法解码或像素数超限）。"""
 
 
-def to_inline_data_uri(image_bytes: bytes, max_edge: int = None, quality: int = None) -> str:
+def to_inline_data_uri(image_bytes: bytes, max_edge: int | None = None, quality: int | None = None) -> str:
     """把原图降采样并转成 JPEG base64 data URI。
 
     统一转成 JPEG：不透明图直接转 RGB；带 alpha 的图先合成到白底再转，避免
@@ -61,9 +61,10 @@ def to_inline_data_uri(image_bytes: bytes, max_edge: int = None, quality: int = 
 
     scale = min(1.0, max_edge / max(width, height))
     if scale < 1.0:
+        resampling = getattr(Image, "Resampling", Image).LANCZOS
         work = work.resize(
             (max(1, round(width * scale)), max(1, round(height * scale))),
-            Image.LANCZOS,
+            resampling,
         )
 
     buf = io.BytesIO()

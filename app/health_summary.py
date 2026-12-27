@@ -1,6 +1,7 @@
 """Non-secret security posture & runtime configuration summary."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 import os
 from typing import Any
 
@@ -9,7 +10,7 @@ def _is_true(value: str | None) -> bool:
     return str(value or "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def build_posture_summary(env: dict[str, str] | None = None) -> dict[str, Any]:
+def build_posture_summary(env: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Return a sanitized summary of active provider and security toggles.
 
     Never includes secret values, API keys, or upstream URLs.

@@ -12,7 +12,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 from fastapi import HTTPException
 
@@ -27,7 +27,7 @@ from .url_guard import download_image_safely, validate_image_url
 from .vision import analyze_with_fallback
 
 logger = logging.getLogger("wardrobe.tasks")
-_BACKGROUND_TASKS = set()
+_BACKGROUND_TASKS: Set[asyncio.Task[Any]] = set()
 _PRECHECK_REUSE_TTL = 600.0
 
 
@@ -193,9 +193,12 @@ async def run_task(key: str):
                 source_meta["vision_result"] = described
                 storage.save_task_vision(key, source_meta)
 
-            if row["result_png"] is not None:
-                png_bytes = bytes(row["result_png"])
+            existing_result_png = row["result_png"] if row else None
+            if existing_result_png is not None:
+                png_bytes = bytes(existing_result_png)
             else:
+                if image_bytes is None:
+                    raise ProviderError("TASK_LOST", "原图已丢失（服务可能重启），请重新创建任务", 500)
                 provider = provider or make_provider()
                 charge_error = storage.claim_generation_charge(key, user_hash)
                 if charge_error:
@@ -219,7 +222,7 @@ async def run_task(key: str):
                               provider=config.PROVIDER, status="failed",
                               error_code="INVALID_RESULT", elapsed_ms=int(elapsed * 1000))
                 return
-            if row["result_png"] is None:
+            if existing_result_png is None:
                 storage.save_generated_png(key, png_bytes)
 
             elapsed = time.time() - t0

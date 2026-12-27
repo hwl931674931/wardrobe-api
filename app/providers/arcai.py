@@ -4,6 +4,7 @@
 """
 import asyncio
 import base64
+import binascii
 import io
 import logging
 from typing import Any, Dict, Optional
@@ -135,7 +136,7 @@ class ArcAIProvider(BaseProvider):
                     raise ValueError("decoded image exceeds max allowed size")
                 png_bytes = _ensure_png_bytes(raw_bytes)
                 return TransparentResult(png_bytes=png_bytes, meta={"upstream_model": config.ARCAI_IMAGE_MODEL})
-            except (KeyError, IndexError, ValueError, base64.binascii.Error) as e:
+            except (KeyError, IndexError, ValueError, binascii.Error) as e:
                 logger.warning("Upstream image parse error: %s", e)
                 raise ProviderError("UPSTREAM_PARSE", "上游返回解析失败", 502)
 

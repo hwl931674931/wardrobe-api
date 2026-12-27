@@ -1,9 +1,6 @@
 """Focused unit tests for app.auth bearer extraction and deterministic task keys."""
 from __future__ import annotations
 
-import pytest
-from fastapi import HTTPException
-
 from app.auth import extract_bearer_token, sign_user_hash, task_key
 
 

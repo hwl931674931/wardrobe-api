@@ -5,6 +5,8 @@ from collections import deque
 import io
 import math
 
+from typing import Any, cast
+
 from PIL import Image
 
 
@@ -84,10 +86,11 @@ def key_out_studio_background(
     tol = max(8, min(80, int(tolerance)))
     img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
     w, h = img.size
-    px = img.load()
+    px: Any = img.load()
+    assert px is not None
 
     corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
-    opaque_corners = [px[x, y][:3] for x, y in corners if px[x, y][3] > 8]
+    opaque_corners = [cast(tuple[int, int, int], px[x, y][:3]) for x, y in corners if px[x, y][3] > 8]
     if not opaque_corners:
         if auto_center:
             img = center_and_pad_image(img, padding_ratio=padding_ratio)

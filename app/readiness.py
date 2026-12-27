@@ -1,6 +1,7 @@
 """Non-secret configuration and storage readiness checks for wardrobe-api."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 import os
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,7 @@ def _is_dir_writable(path_str: str) -> bool:
         return False
 
 
-def evaluate_readiness(env: dict[str, str] | None = None) -> dict[str, Any]:
+def evaluate_readiness(env: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Check runtime readiness without ever exposing secrets or raw env values."""
     src = os.environ if env is None else env
     provider = str(src.get("PROVIDER", getattr(config, "PROVIDER", "arcai")) or "arcai").strip().lower()

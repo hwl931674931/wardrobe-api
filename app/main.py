@@ -30,7 +30,7 @@ from .http_helpers import (
 from .logging_config import bind_request_id, configure_logging, unbind_request_id
 from .metrics import metrics
 from .pipeline_view import pipeline_view as _pipeline_view, precheck_passed as _precheck_passed
-from .png_check import image_info, is_valid_transparent_png
+from .png_check import is_valid_transparent_png
 from .providers.arcai import close_http_client
 from .providers.base import ProviderError
 from .providers.registry import get_provider

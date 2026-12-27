@@ -47,9 +47,9 @@ def configure_logging(log_format: str = "text", log_level: str = "INFO") -> None
         formatter = logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s")
 
     if not root.handlers:
-        handler = logging.StreamHandler()
-        handler.setFormatter(formatter)
-        root.addHandler(handler)
+        stream_handler = logging.StreamHandler()
+        stream_handler.setFormatter(formatter)
+        root.addHandler(stream_handler)
     else:
-        for handler in root.handlers:
-            handler.setFormatter(formatter)
+        for existing_handler in root.handlers:
+            existing_handler.setFormatter(formatter)

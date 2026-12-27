@@ -4,6 +4,7 @@ Verifies configuration completeness and production hardening without ever printi
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 import json
 import os
 import sys
@@ -13,7 +14,7 @@ from app.health_summary import build_posture_summary
 from app.readiness import evaluate_readiness
 
 
-def run_env_doctor(env: dict[str, str] | None = None) -> dict[str, Any]:
+def run_env_doctor(env: Mapping[str, str] | None = None) -> dict[str, Any]:
     src = os.environ if env is None else env
     readiness = evaluate_readiness(src)
     warnings: list[str] = []

@@ -8,7 +8,7 @@ from PIL import Image
 
 from app import config, vision
 from app.circuit_breaker import ChannelCircuitBreaker
-from app.providers.base import BaseProvider, ProviderError
+from app.providers.base import BaseProvider
 
 
 def _jpeg_bytes() -> bytes:
