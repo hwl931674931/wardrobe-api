@@ -138,5 +138,5 @@ class AliyunDashScopeProvider(BaseProvider):
                 raise ProviderError(f"UPSTREAM_{img_resp.status_code}", "结果图下载失败", 502)
             raw_bytes = img_resp.content
 
-        png_bytes = key_out_studio_background(raw_bytes) if self.auto_matte else raw_bytes
+        png_bytes = key_out_studio_background(raw_bytes, auto_center=True) if self.auto_matte else raw_bytes
         return TransparentResult(png_bytes=png_bytes, meta={"provider": self.name, "task_id": task_id})

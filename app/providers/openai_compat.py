@@ -100,5 +100,5 @@ class OpenAICompatProvider(BaseProvider):
         except Exception as exc:
             raise ProviderError("UPSTREAM_PARSE", f"生图响应缺少有效 b64_json: {exc}", 502) from exc
 
-        png_bytes = key_out_studio_background(raw_bytes) if self.auto_matte else raw_bytes
+        png_bytes = key_out_studio_background(raw_bytes, auto_center=True) if self.auto_matte else raw_bytes
         return TransparentResult(png_bytes=png_bytes, meta={"provider": self.name, "model": self.image_model})
