@@ -55,11 +55,16 @@ def evaluate_readiness(env: Mapping[str, str] | None = None) -> dict[str, Any]:
         "upstream_image_key": bool(image_key),
         "data_dir_writable": _is_dir_writable(data_dir),
     }
+    redis_configured = bool(
+        str(src.get("REDIS_URL", getattr(config, "REDIS_URL", "")) or "").strip()
+        or str(src.get("REDIS_HOST", getattr(config, "REDIS_HOST", "")) or "").strip()
+    )
     ready = all(checks.values())
     return {
-        "version": "1.1.0",
+        "version": "1.2.0",
         "status": "ready" if ready else "degraded",
         "ready": ready,
         "provider": provider,
+        "redis_configured": redis_configured,
         "checks": checks,
     }

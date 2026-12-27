@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse, Response
 
 from . import config
 from .auth import extract_bearer_token, sign_user_hash, task_key, verify_relay_token
+from .circuit_breaker import vision_circuit_breaker
 from .http_helpers import (
     check_image_bytes as _check_image_bytes,
     client_ip as _client_ip,
@@ -35,6 +36,7 @@ from .providers.arcai import close_http_client
 from .providers.base import ProviderError
 from .providers.registry import get_provider
 from .rate_limit import global_concurrency
+from .redis_store import redis_coordinator
 from .request_id import sanitize_or_create_request_id
 from .shutdown import shutdown_coordinator
 from .storage import storage
@@ -77,9 +79,12 @@ async def _lifespan(_app: FastAPI):
         await close_http_client()
 
 
+if redis_coordinator.enabled:
+    vision_circuit_breaker.set_redis_backend(redis_coordinator)
+
 app = FastAPI(
     title="饭饭OOTD 透明图中转",
-    version="1.1.0",
+    version="1.2.0",
     docs_url="/docs" if config.ENABLE_DOCS else None,
     redoc_url="/redoc" if config.ENABLE_DOCS else None,
     openapi_url="/openapi.json" if config.ENABLE_DOCS else None,
@@ -215,9 +220,17 @@ def health_ready():
 
 
 @app.get("/health/metrics")
-def health_metrics():
+def health_metrics(request: Request, format: Optional[str] = None):
     if not config.METRICS_ENABLED:
         raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Not Found"})
+    fmt = str(format or "").strip().lower()
+    accept = str(request.headers.get("accept", "")).lower()
+    if fmt in ("prometheus", "prom", "text") or ("text/plain" in accept and "application/json" not in accept):
+        return Response(
+            content=metrics.render_prometheus(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
     return metrics.snapshot()
 
 

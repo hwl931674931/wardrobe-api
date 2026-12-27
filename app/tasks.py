@@ -22,6 +22,7 @@ from .png_check import is_valid_transparent_png
 from .providers.base import BaseProvider, ProviderError, TransparentResult
 from .providers.registry import get_provider
 from .rate_limit import global_concurrency
+from .redis_store import redis_coordinator
 from .storage import storage
 from .url_guard import download_image_safely, validate_image_url
 from .vision import analyze_with_fallback
@@ -86,6 +87,8 @@ class TaskStore:
             status="queued", created_at=time.time(), meta=meta,
         )
         self._images[key] = image_bytes
+        if redis_coordinator.enabled:
+            redis_coordinator.set_task_image(key, image_bytes)
         storage.create_task(key, user_hash, item_id, meta)
         return t
 
@@ -110,9 +113,18 @@ class TaskStore:
 
     def remember_image(self, key: str, image_bytes: bytes) -> None:
         self._images[key] = image_bytes
+        if redis_coordinator.enabled:
+            redis_coordinator.set_task_image(key, image_bytes)
 
     def take_image(self, key: str) -> Optional[bytes]:
-        return self._images.pop(key, None)
+        local = self._images.pop(key, None)
+        if local is not None:
+            if redis_coordinator.enabled:
+                redis_coordinator.pop_task_image(key)
+            return local
+        if redis_coordinator.enabled:
+            return redis_coordinator.pop_task_image(key)
+        return None
 
     def cleanup_expired(self):
         return storage.cleanup_expired(config.TASK_TTL)

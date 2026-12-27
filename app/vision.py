@@ -17,6 +17,7 @@ from typing import Any, Dict, Tuple
 from . import config
 from .circuit_breaker import vision_circuit_breaker
 from .image_prep import ImagePrepError, to_inline_data_uri
+from .metrics import metrics
 from .providers.base import BaseProvider, ProviderError
 
 logger = logging.getLogger("wardrobe.vision")
@@ -74,9 +75,11 @@ async def analyze_with_fallback(image_bytes: bytes, provider: BaseProvider) -> T
         name = channel.get("name", f"ch{idx}")
         is_last = idx == len(channels) - 1
         if fallback and not is_last and not vision_circuit_breaker.allow_request(name):
+            metrics.inc("vision_circuit_skip_total")
             logger.warning("Vision channel=%s circuit open; skipping directly to next channel", name)
             continue
         try:
+            metrics.inc("vision_requests_total")
             remaining = deadline - loop.time()
             if remaining <= 0:
                 raise ProviderError("UPSTREAM_TIMEOUT", "上游视觉模型超时", 504)
@@ -87,6 +90,7 @@ async def analyze_with_fallback(image_bytes: bytes, provider: BaseProvider) -> T
                 raise ProviderError("UPSTREAM_TIMEOUT", "上游视觉模型超时", 504) from exc
             vision_circuit_breaker.record_success(name)
             if idx > 0:
+                metrics.inc("vision_fallback_total")
                 logger.warning("Vision fallback succeeded on channel=%s (attempt %d)", name, idx + 1)
             return result, name
         except ProviderError as e:

@@ -1,0 +1,84 @@
+{
+  "title": "AI Wardrobe API (wardrobe-api) Operational Overview",
+  "uid": "wardrobe-api-ops",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "timezone": "browser",
+  "tags": ["wardrobe-api", "fastapi", "ai-wardrobe"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP Request Rate (req/s)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "rate(wardrobe_api_http_requests_total[5m])",
+          "legendFormat": "total req/s"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP Latency Quantiles (P50 / P95 / P99 ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "ms" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(wardrobe_api_http_request_ms_bucket[5m])) by (le))",
+          "legendFormat": "P50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(wardrobe_api_http_request_ms_bucket[5m])) by (le))",
+          "legendFormat": "P95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(wardrobe_api_http_request_ms_bucket[5m])) by (le))",
+          "legendFormat": "P99"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "HTTP Status Codes (2xx / 4xx / 5xx)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "rate(wardrobe_api_http_status_200[5m])",
+          "legendFormat": "200 OK"
+        },
+        {
+          "expr": "rate(wardrobe_api_http_status_401[5m]) + rate(wardrobe_api_http_status_429[5m])",
+          "legendFormat": "401/429 Rejected"
+        },
+        {
+          "expr": "rate(wardrobe_api_http_status_500[5m]) + rate(wardrobe_api_http_status_502[5m])",
+          "legendFormat": "5xx Errors"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Vision Fallback & Circuit Breaker Skips",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "expr": "increase(wardrobe_api_vision_requests_total[15m])",
+          "legendFormat": "Vision Requests"
+        },
+        {
+          "expr": "increase(wardrobe_api_vision_fallback_total[15m])",
+          "legendFormat": "Fallback Activations"
+        },
+        {
+          "expr": "increase(wardrobe_api_vision_circuit_skip_total[15m])",
+          "legendFormat": "Circuit Breaker Skips"
+        }
+      ]
+    }
+  ]
+}

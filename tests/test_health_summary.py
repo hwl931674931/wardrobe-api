@@ -22,8 +22,10 @@ def test_posture_summary_reports_flags_without_leaking_secrets():
         "metrics_enabled": True,
         "direct_upload_enabled": False,
         "one_time_download": True,
+        "redis_enabled": False,
         "allowed_image_host_count": 2,
     }
+    assert build_posture_summary({**fake_env, "REDIS_URL": "redis://127.0.0.1:6379/0"})["redis_enabled"] is True
     serialized = str(summary)
     assert "super-secret" not in serialized
     assert "another-secret" not in serialized

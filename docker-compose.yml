@@ -1,7 +1,7 @@
 services:
   wardrobe-api:
     build: .
-    image: wardrobe-api:latest
+    image: ghcr.io/hwl931674931/wardrobe-api:latest
     container_name: wardrobe-api
     restart: unless-stopped
     env_file:
@@ -17,3 +17,12 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: wardrobe-redis
+    profiles: ["multiworker"]
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6379:6379"

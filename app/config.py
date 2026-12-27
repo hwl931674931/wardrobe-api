@@ -144,9 +144,12 @@ MAX_DIMENSION = int(_get("MAX_DIMENSION", "4096"))
 # SQLite 数据目录（建议挂载 volume 持久化，容器重启数据不丢）
 DATA_DIR = _get("DATA_DIR", "/app/data")
 # 可选后端：未配置时保持 SQLite 单机模式。
+REDIS_URL = _get("REDIS_URL")
 REDIS_HOST = _get("REDIS_HOST")
 REDIS_PORT = int(_get("REDIS_PORT", "6379"))
 REDIS_PASSWORD = _get("REDIS_PASSWORD")
+REDIS_KEY_PREFIX = _get("REDIS_KEY_PREFIX", "wardrobe")
+REDIS_IMAGE_TTL = max(60, int(_get("REDIS_IMAGE_TTL", "900")))
 RESULT_IMAGE_TTL = max(1, int(_get("RESULT_IMAGE_TTL", "86400")))
 MYSQL_HOST = _get("MYSQL_HOST")
 MYSQL_PORT = int(_get("MYSQL_PORT", "3306"))
