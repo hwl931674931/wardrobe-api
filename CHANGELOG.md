@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Added
+- **Task Queue Backlog & Zombie Detector** (`app/queue_inspector.py`, `GET /health/queue`): inspects queued/processing backlog, stuck zombie tasks, and recent failure rate (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
+- **Offline Vision Circuit-Breaker Failover Drill CLI** (`python -m app.failover_simulator`): deterministically verifies `CLOSED -> OPEN -> fallback -> HALF_OPEN -> CLOSED` recovery without external network traffic.
 - **Cluster & Worker Runtime Health Endpoint** (`app/cluster_health.py`, `GET /health/cluster`): reports single-worker SQLite vs multi-worker Redis mode, Redis probe connectivity, vision circuit breaker states, and process uptime without exposing secrets.
 - **SQLite WAL Checkpoint & Pruning CLI** (`python -m app.storage_maintenance`): prunes expired `used_nonces` and old `audit_log` rows, executes `PRAGMA wal_checkpoint(TRUNCATE)` and `PRAGMA optimize`, and reports reclaimed storage stats.
 
