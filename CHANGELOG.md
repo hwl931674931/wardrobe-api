@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Added
+- **AI Spend & Savings Estimator** (`app/cost_estimator.py`, `GET /health/cost-summary`): estimates recent upstream AI spend and money saved by `dHash` duplicate screening & `resume` PNG reuse (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
+- **Offline OpenAPI Schema Exporter & Auth-Surface Auditor** (`python -m app.openapi_export --audit`): exports OpenAPI 3.1 JSON offline and verifies every `/v1/*` route declares `Authorization` and `user_hash` headers.
 - **Batch Zero-Cost Ingest Screening** (`app/batch_ingest.py`, `POST /v1/wardrobe/batch-ingest-check`): screens up to 20 garment URLs in one call with both existing-wardrobe and intra-batch `dHash` deduplication.
 - **Zero-Downtime Key Rotation CLI** (`python -m app.key_rotation`): generates 256-bit hex secrets, audits active rotation state, and emits a concrete two-phase drain runbook.
 - **Aesthetic Preference Scoring & Re-Ranking** (`app/taste_scoring.py`, `POST /v1/wardrobe/taste-rank`): stateless implicit feedback weight updates (`wear_confirm`, `slot_replace`, `batch_skip`) and explainable personalized outfit candidate ranking.
