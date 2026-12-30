@@ -48,6 +48,7 @@ from .redis_store import redis_coordinator
 from .request_id import sanitize_or_create_request_id
 from .security_headers import apply_security_headers, content_length_exceeds_limit
 from .shutdown import shutdown_coordinator
+from .slo_evaluator import evaluate_service_slo
 from .taste_scoring import rank_outfit_candidates
 from .storage import storage
 from .tasks import schedule, task_store
@@ -300,6 +301,19 @@ def health_queue(request: Request):
             raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
     db_file = str(getattr(storage, "_db_path", "") or f"{config.DATA_DIR}/wardrobe.db")
     return inspect_task_queue(db_file)
+
+
+@app.get("/health/slo")
+def health_slo(request: Request):
+    """评估当前服务 5xx 错误率、P95 延迟与剩余错误预算（受 METRICS_ENABLED + METRICS_TOKEN 保护）。"""
+    if not config.METRICS_ENABLED:
+        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Not Found"})
+    required_token = str(getattr(config, "METRICS_TOKEN", "") or "").strip()
+    if required_token:
+        supplied = extract_bearer_token(request.headers.get("authorization"))
+        if not supplied or not hmac.compare_digest(supplied, required_token):
+            raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
+    return evaluate_service_slo(metrics.snapshot())
 
 
 @app.post("/v1/wardrobe/items/{item_id}/resume")
