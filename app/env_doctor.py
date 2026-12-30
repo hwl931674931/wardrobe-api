@@ -12,6 +12,7 @@ from typing import Any
 
 from app.health_summary import build_posture_summary
 from app.readiness import evaluate_readiness
+from app.secret_audit import audit_signing_posture
 
 
 def run_env_doctor(env: Mapping[str, str] | None = None) -> dict[str, Any]:
@@ -25,6 +26,7 @@ def run_env_doctor(env: Mapping[str, str] | None = None) -> dict[str, Any]:
         warnings.append("ALLOW_DIRECT_FILE_UPLOAD is true; disable direct upload in production.")
     if not str(src.get("ALLOWED_IMAGE_HOSTS", "")).strip():
         warnings.append("ALLOWED_IMAGE_HOSTS is empty; restrict to trusted image hosts before public exposure.")
+    warnings.extend(audit_signing_posture(src))
 
     return {
         "ok": readiness["ready"],
