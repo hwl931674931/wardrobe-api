@@ -9,6 +9,7 @@
 """
 import asyncio
 from contextlib import asynccontextmanager
+import hmac
 import json
 import logging
 import re
@@ -19,6 +20,7 @@ from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadF
 from fastapi.responses import JSONResponse, Response
 
 from . import config
+from .abuse_guard import auth_failure_guard
 from .auth import extract_bearer_token, sign_user_hash, task_key, verify_relay_token
 from .cache_headers import compute_etag, etag_matches
 from .circuit_breaker import vision_circuit_breaker
@@ -39,6 +41,7 @@ from .providers.registry import get_provider
 from .rate_limit import global_concurrency
 from .redis_store import redis_coordinator
 from .request_id import sanitize_or_create_request_id
+from .security_headers import apply_security_headers, content_length_exceeds_limit
 from .shutdown import shutdown_coordinator
 from .storage import storage
 from .tasks import schedule, task_store
@@ -85,7 +88,7 @@ if redis_coordinator.enabled:
 
 app = FastAPI(
     title="饭饭OOTD 透明图中转",
-    version="1.3.0",
+    version="1.4.0",
     docs_url="/docs" if config.ENABLE_DOCS else None,
     redoc_url="/redoc" if config.ENABLE_DOCS else None,
     openapi_url="/openapi.json" if config.ENABLE_DOCS else None,
@@ -99,18 +102,37 @@ async def _security_headers(request: Request, call_next):
     request.state.request_id = req_id
     ctx_token = bind_request_id(req_id)
     t0 = time.perf_counter()
+    path = request.url.path
+    req_ip = _client_ip(request)
     try:
-        response = await call_next(request)
+        if content_length_exceeds_limit(request.headers.get("content-length")):
+            response: Response = JSONResponse(
+                status_code=413,
+                content={"detail": {"code": "FILE_TOO_LARGE", "message": "请求体超过大小限制"}},
+            )
+        elif path.startswith("/v1/"):
+            ban_retry = auth_failure_guard.retry_after_if_banned(req_ip)
+            if ban_retry > 0:
+                response = JSONResponse(
+                    status_code=429,
+                    content={"detail": {"code": "AUTH_TEMP_BANNED", "message": "鉴权失败次数过多，请稍后再试"}},
+                    headers={"Retry-After": str(ban_retry)},
+                )
+            else:
+                response = await call_next(request)
+                if response.status_code == 401:
+                    auth_failure_guard.record_failure(req_ip)
+                elif 200 <= response.status_code < 300:
+                    auth_failure_guard.record_success(req_ip)
+        else:
+            response = await call_next(request)
     finally:
         unbind_request_id(ctx_token)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     metrics.inc("http_requests_total")
     metrics.inc(f"http_status_{response.status_code}")
     metrics.observe_ms("http_request_ms", elapsed_ms)
-    response.headers.setdefault("X-Request-ID", req_id)
-    response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "DENY")
-    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    apply_security_headers(response, req_id)
     return response
 
 
@@ -224,6 +246,11 @@ def health_ready():
 def health_metrics(request: Request, format: Optional[str] = None):
     if not config.METRICS_ENABLED:
         raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Not Found"})
+    required_token = str(getattr(config, "METRICS_TOKEN", "") or "").strip()
+    if required_token:
+        supplied = extract_bearer_token(request.headers.get("authorization"))
+        if not supplied or not hmac.compare_digest(supplied, required_token):
+            raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
     fmt = str(format or "").strip().lower()
     accept = str(request.headers.get("accept", "")).lower()
     if fmt in ("prometheus", "prom", "text") or ("text/plain" in accept and "application/json" not in accept):
