@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse, Response
 from . import config
 from .abuse_guard import auth_failure_guard
 from .auth import extract_bearer_token, sign_user_hash, task_key, verify_relay_token
+from .batch_ingest import MAX_BATCH_ITEMS, evaluate_batch_ingest
 from .cache_headers import compute_etag, etag_matches
 from .circuit_breaker import vision_circuit_breaker
 from .http_helpers import (
@@ -412,6 +413,40 @@ async def taste_rank(
     scene_id = str(body.get("scene_id") or "").strip()[:32]
     ranked = rank_outfit_candidates(profile, candidates, scene_id=scene_id)
     return {"ranked": ranked, "count": len(ranked)}
+
+
+@app.post("/v1/wardrobe/batch-ingest-check")
+async def batch_ingest_check(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    user_hash: Optional[str] = Header(None, convert_underscores=False),
+):
+    """批量零上游费用入库预检：最多 20 张图片，支持跨已有衣橱与同批内双重 dHash 去重。"""
+    ip = _client_ip(request)
+    _, clean_user = _verified_payload(authorization, user_hash, "batch-ingest")
+    if not storage.allow_read_rate(clean_user, ip):
+        raise HTTPException(429, detail={"code": "RATE_LIMITED", "message": "请求过于频繁，请稍后再试"})
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, detail={"code": "INVALID_JSON", "message": "请求体必须为合法 JSON"})
+    if not isinstance(body, dict):
+        raise HTTPException(400, detail={"code": "INVALID_JSON", "message": "请求体必须为 JSON 对象"})
+    items = body.get("items")
+    if not isinstance(items, list) or not items or len(items) > MAX_BATCH_ITEMS:
+        raise HTTPException(
+            400,
+            detail={"code": "BAD_BATCH_ITEMS", "message": f"items 必须为 1~{MAX_BATCH_ITEMS} 项的数组"},
+        )
+    raw_hashes = body.get("existing_hashes")
+    existing_hashes = [h for h in raw_hashes[:500] if isinstance(h, dict)] if isinstance(raw_hashes, list) else []
+    report = await evaluate_batch_ingest(
+        items,
+        downloader=download_image_safely,
+        image_checker=_check_image_bytes,
+        existing_hashes=existing_hashes,
+    )
+    return report
 
 
 @app.post("/v1/wardrobe/ingest-check")
