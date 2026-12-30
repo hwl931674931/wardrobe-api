@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Added
+- **Tiered Tenant Quota Engine** (`app/tenant_quota.py`): defines `free` / `pro` / `enterprise` quota policies, `user_hash:tier` override parsing, and remaining-budget / upgrade evaluation.
+- **Unified Offline Security Compliance Report CLI** (`python -m app.security_report`): aggregates `env_doctor`, secret-entropy, key-rotation, and OpenAPI `/v1/*` auth-surface audits into a non-secret A+/B/C compliance report (Markdown or `--json`).
 - **AI Spend & Savings Estimator** (`app/cost_estimator.py`, `GET /health/cost-summary`): estimates recent upstream AI spend and money saved by `dHash` duplicate screening & `resume` PNG reuse (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
 - **Offline OpenAPI Schema Exporter & Auth-Surface Auditor** (`python -m app.openapi_export --audit`): exports OpenAPI 3.1 JSON offline and verifies every `/v1/*` route declares `Authorization` and `user_hash` headers.
 - **Batch Zero-Cost Ingest Screening** (`app/batch_ingest.py`, `POST /v1/wardrobe/batch-ingest-check`): screens up to 20 garment URLs in one call with both existing-wardrobe and intra-batch `dHash` deduplication.
