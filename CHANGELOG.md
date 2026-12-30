@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Added
+- **SLO & Error-Budget Evaluator** (`app/slo_evaluator.py`, `GET /health/slo`): evaluates 5xx error rate, P95 latency compliance, and remaining error budget (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
+- **Audit Error-Code Top-N Analyzer CLI** (`python -m app.error_analytics`): aggregates SQLite `audit_log` failure rates and Top-N error codes for rapid incident triage.
 - **Task Queue Backlog & Zombie Detector** (`app/queue_inspector.py`, `GET /health/queue`): inspects queued/processing backlog, stuck zombie tasks, and recent failure rate (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
 - **Offline Vision Circuit-Breaker Failover Drill CLI** (`python -m app.failover_simulator`): deterministically verifies `CLOSED -> OPEN -> fallback -> HALF_OPEN -> CLOSED` recovery without external network traffic.
 - **Cluster & Worker Runtime Health Endpoint** (`app/cluster_health.py`, `GET /health/cluster`): reports single-worker SQLite vs multi-worker Redis mode, Redis probe connectivity, vision circuit breaker states, and process uptime without exposing secrets.
