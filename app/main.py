@@ -25,6 +25,7 @@ from .auth import extract_bearer_token, sign_user_hash, task_key, verify_relay_t
 from .batch_ingest import MAX_BATCH_ITEMS, evaluate_batch_ingest
 from .cache_headers import compute_etag, etag_matches
 from .circuit_breaker import vision_circuit_breaker
+from .cost_estimator import summarize_db_cost
 from .http_helpers import (
     check_image_bytes as _check_image_bytes,
     client_ip as _client_ip,
@@ -263,6 +264,20 @@ def health_metrics(request: Request, format: Optional[str] = None):
             headers={"Cache-Control": "no-store"},
         )
     return metrics.snapshot()
+
+
+@app.get("/health/cost-summary")
+def health_cost_summary(request: Request, limit: int = 1000):
+    """估算近期 AI 调用花费与去重/断点复用节省的费用（受 METRICS_ENABLED + METRICS_TOKEN 保护）。"""
+    if not config.METRICS_ENABLED:
+        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Not Found"})
+    required_token = str(getattr(config, "METRICS_TOKEN", "") or "").strip()
+    if required_token:
+        supplied = extract_bearer_token(request.headers.get("authorization"))
+        if not supplied or not hmac.compare_digest(supplied, required_token):
+            raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
+    db_file = str(getattr(storage, "_db_path", "") or f"{config.DATA_DIR}/wardrobe.db")
+    return summarize_db_cost(db_file, limit=limit)
 
 
 @app.post("/v1/wardrobe/items/{item_id}/resume")
