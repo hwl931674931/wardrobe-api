@@ -448,14 +448,19 @@ def test_create_task_cannot_bypass_safety_precheck(client, monkeypatch, isolated
     assert r.status_code == 200
     tkey = r.json()["taskKey"]
 
-    # 查询任务状态：应为 failed / SAFETY_REJECTED，且从未调用生图接口
-    q_tok = _sign_token(u, item)
-    qr = client.get(
-        f"/v1/wardrobe/transparent-tasks/{tkey}",
-        headers={"Authorization": f"Bearer {q_tok}", "user_hash": u},
-    )
-    assert qr.status_code == 200
-    body = qr.json()
+    # 查询任务状态：等待后台协程落盘，应为 failed / SAFETY_REJECTED，且从未调用生图接口
+    body = {}
+    for _ in range(20):
+        q_tok = _sign_token(u, item)
+        qr = client.get(
+            f"/v1/wardrobe/transparent-tasks/{tkey}",
+            headers={"Authorization": f"Bearer {q_tok}", "user_hash": u},
+        )
+        assert qr.status_code == 200
+        body = qr.json()
+        if body.get("status") != "processing":
+            break
+        time.sleep(0.025)
     assert body["status"] == "failed"
     assert body["errorCode"] == "SAFETY_REJECTED"
     assert mock_prov.generate_calls == 0
