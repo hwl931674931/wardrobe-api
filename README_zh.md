@@ -103,6 +103,7 @@ user_hash: <64 位小写 SHA-256 hex>
 | `GET` | `/health` | 存活健康检查（不泄露内部配置） |
 | `GET` | `/health/ready` | 就绪检查（密钥、`DATA_DIR` 可写性与 Provider 配置） |
 | `GET` | `/health/metrics` | 可选监控指标（JSON P50/P95/P99 分位或 `?format=prometheus`，附 `docs/grafana-dashboard.json`，仅 `METRICS_ENABLED=true` 开启） |
+| `POST` | `/v1/wardrobe/ingest-check` | 零上游费用入库预检（画质评分、主色提取与 dHash 感知哈希去重） |
 | `POST` | `/v1/wardrobe/precheck` | 单独执行安全预检 |
 | `POST` | `/v1/wardrobe/transparent-tasks` | 创建透明图任务 |
 | `GET` | `/v1/wardrobe/transparent-tasks/{taskKey}` | 查询任务状态和描述 |
@@ -202,6 +203,6 @@ app/
 
 | wardrobe-api | [wardrobe](https://github.com/hwl931674931/wardrobe) 小程序 |
 |---|---|
-| `v1.4.x` | `v1.3.x`（向下兼容 `v0.1.x` – `v1.3.x`） |
+| `v1.5.x` | `v1.5.x`（向下兼容 `v0.1.x` – `v1.4.x`） |
 
 更多文档：[接口契约](docs/api-contract.md) · [错误码参考](docs/api-error-codes.md) · [可观测性](docs/observability.md) · [供应商适配](docs/providers.md) · [生产检查清单](docs/production-checklist.md) · [安全加固](docs/security-hardening.md) · [升级至 v1.0](docs/upgrade-v1.md)

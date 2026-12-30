@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [v1.5.0] - 2026-12-30
+
+Zero-cost pre-cutout garment ingest screening: perceptual dHash near-duplicate detection, dominant color extraction, and photo quality scoring before spending AI matting quota.
+
+### Added
+- **64-bit Perceptual Image Fingerprint (`app/image_fingerprint.py`)**: pure-Pillow `compute_dhash`, `hamming_distance`, `is_near_duplicate`, and ranked `find_near_duplicates` tolerant to resizing and JPEG recompression.
+- **Unified Ingest Advisor (`app/ingest_advisor.py`)**: combines `image_quality`, `color_extractor`, and `image_fingerprint` into one offline pre-cutout report (`dhash`, `quality`, `dominant_colors`, `duplicates`, `should_proceed`, `advisory_codes`).
+- **Zero-Upstream-Cost Endpoint (`POST /v1/wardrobe/ingest-check`)**: authenticated + SSRF-safe endpoint that screens incoming garment URLs against existing wardrobe `dhash` lists before paid AI generation.
+- Expanded automated pytest suite to **199 tests** (Ruff 0 errors, Mypy 45 files 0 errors, >85% coverage).
+
 ## [v1.4.0] - 2026-12-30
 
 Defense-in-depth security hardening across authentication, proxy trust boundaries, SSRF/file inspection, abuse protection, HTTP security headers, and secret auditing.
@@ -96,6 +106,7 @@ Initial public release.
 - POST /v1/wardrobe/describe
 - Requests are authenticated with short-lived HMAC tokens signed with RELAY_SIGNING_SECRET.
 
+[v1.5.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.5.0
 [v1.4.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.4.0
 [v1.3.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.3.0
 [v1.2.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.2.0

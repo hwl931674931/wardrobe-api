@@ -101,6 +101,7 @@ Sign `base64url(JSON payload)` with `RELAY_SIGNING_SECRET` using HMAC-SHA256:
 | `GET` | `/health` | Service liveness check (no secrets exposed) |
 | `GET` | `/health/ready` | Readiness check (secrets, writable `DATA_DIR`, provider config) |
 | `GET` | `/health/metrics` | Opt-in JSON quantiles or `?format=prometheus` (`METRICS_ENABLED=true` only; Grafana dashboard in `docs/grafana-dashboard.json`) |
+| `POST` | `/v1/wardrobe/ingest-check` | Zero-cost offline photo quality, dominant colors, and perceptual dHash duplicate screening |
 | `POST` | `/v1/wardrobe/precheck` | Run the safety check only |
 | `POST` | `/v1/wardrobe/transparent-tasks` | Create a transparent-image task |
 | `GET` | `/v1/wardrobe/transparent-tasks/{taskKey}` | Read task status and description |
@@ -212,6 +213,6 @@ Dual-licensed under the [GNU AGPL-3.0](LICENSE) and a [commercial license](COMME
 
 | wardrobe-api | [wardrobe](https://github.com/hwl931674931/wardrobe) Mini Program |
 |---|---|
-| `v1.4.x` | `v1.3.x` (backward-compatible with `v0.1.x` – `v1.3.x`) |
+| `v1.5.x` | `v1.5.x` (backward-compatible with `v0.1.x` – `v1.4.x`) |
 
 More documentation: [API Contract](docs/api-contract.md) · [Error Codes](docs/api-error-codes.md) · [Observability](docs/observability.md) · [Providers](docs/providers.md) · [Production Checklist](docs/production-checklist.md) · [Security Hardening](docs/security-hardening.md) · [Upgrade to v1.0](docs/upgrade-v1.md)
