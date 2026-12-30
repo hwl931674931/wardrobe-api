@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse, Response
 
 from . import config
 from .auth import extract_bearer_token, sign_user_hash, task_key, verify_relay_token
+from .cache_headers import compute_etag, etag_matches
 from .circuit_breaker import vision_circuit_breaker
 from .http_helpers import (
     check_image_bytes as _check_image_bytes,
@@ -84,7 +85,7 @@ if redis_coordinator.enabled:
 
 app = FastAPI(
     title="饭饭OOTD 透明图中转",
-    version="1.2.0",
+    version="1.3.0",
     docs_url="/docs" if config.ENABLE_DOCS else None,
     redoc_url="/redoc" if config.ENABLE_DOCS else None,
     openapi_url="/openapi.json" if config.ENABLE_DOCS else None,
@@ -601,6 +602,10 @@ async def download_task(
         raise HTTPException(500, detail={"code": "INVALID_RESULT", "message": "结果图校验失败"})
 
     png_bytes = t.result_png
+    etag = compute_etag(png_bytes)
+    if not config.ONE_TIME_DOWNLOAD and etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "private, no-cache"})
+
     if config.ONE_TIME_DOWNLOAD:
         storage.clear_result_png(t.key)
 
@@ -620,6 +625,7 @@ async def download_task(
         headers={
             "Content-Disposition": 'attachment; filename="transparent.png"',
             "Cache-Control": "private, no-store",
+            "ETag": etag,
             "X-Content-Type-Options": "nosniff",
         },
     )
