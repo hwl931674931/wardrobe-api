@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Added
+- **Task Cache & Stale-BLOB Auditor** (`app/cache_audit.py`, `GET /health/cache`): audits cached transparent-PNG footprint, expired reclaimable blobs, and repeat/duplicate source ratios (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
+- **HMAC-SHA256 Outbound Webhook Signer & Verifier** (`app/webhook_signer.py`, `python -m app.webhook_signer`): Stripe-style `t=<ts>,v1=<hex>` webhook signing, replay-window verification, and rolling dual-secret rotation support.
 - **SLO & Error-Budget Evaluator** (`app/slo_evaluator.py`, `GET /health/slo`): evaluates 5xx error rate, P95 latency compliance, and remaining error budget (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
 - **Audit Error-Code Top-N Analyzer CLI** (`python -m app.error_analytics`): aggregates SQLite `audit_log` failure rates and Top-N error codes for rapid incident triage.
 - **Task Queue Backlog & Zombie Detector** (`app/queue_inspector.py`, `GET /health/queue`): inspects queued/processing backlog, stuck zombie tasks, and recent failure rate (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
