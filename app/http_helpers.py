@@ -1,4 +1,4 @@
-"""HTTP request validation and client IP helpers extracted from app.main."""
+"""HTTP request validation and anti-spoofing client IP helpers extracted from app.main."""
 from __future__ import annotations
 
 import re
@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import HTTPException, Request
 
 from . import config
+from .ip_trust import resolve_client_ip
 from .png_check import image_info
 
 TASK_KEY_RE = re.compile(r"^[a-f0-9]{64}$")
@@ -14,15 +15,16 @@ SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
 
 def client_ip(request: Request) -> str:
-    """Read trusted proxy IP header (default X-Real-IP), never blindly trusting XFF first value."""
+    """Read trusted proxy IP header ONLY when the direct peer is in config.TRUSTED_PROXIES."""
     header_name = config.TRUSTED_IP_HEADER
-    if header_name:
-        val = (request.headers.get(header_name) or "").strip()
-        if val:
-            if header_name == "x-forwarded-for":
-                return val.split(",")[-1].strip()
-            return val
-    return request.client.host if request.client else "unknown"
+    header_value = request.headers.get(header_name) if header_name else None
+    peer_host = request.client.host if request.client else None
+    return resolve_client_ip(
+        peer_host=peer_host,
+        header_name=header_name,
+        header_value=header_value,
+        trusted_proxies=getattr(config, "TRUSTED_PROXIES", ("127.0.0.1/32", "::1/128")),
+    )
 
 
 def validate_item_id(item_id: str) -> str:

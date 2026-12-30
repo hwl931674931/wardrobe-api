@@ -30,6 +30,7 @@ def test_validate_identifiers_accept_valid_and_reject_malformed():
 
 
 def test_client_ip_prefers_trusted_header(monkeypatch):
+    monkeypatch.setattr(config, "TRUSTED_PROXIES", ("10.0.0.0/8",))
     monkeypatch.setattr(config, "TRUSTED_IP_HEADER", "x-real-ip")
     req = SimpleNamespace(headers={"x-real-ip": "203.0.113.9"}, client=SimpleNamespace(host="10.0.0.1"))
     assert http_helpers.client_ip(req) == "203.0.113.9"
@@ -37,6 +38,12 @@ def test_client_ip_prefers_trusted_header(monkeypatch):
     monkeypatch.setattr(config, "TRUSTED_IP_HEADER", "x-forwarded-for")
     req2 = SimpleNamespace(headers={"x-forwarded-for": "1.1.1.1, 198.51.100.7"}, client=SimpleNamespace(host="10.0.0.1"))
     assert http_helpers.client_ip(req2) == "198.51.100.7"
+
+    # Untrusted direct caller cannot spoof X-Real-IP under default loopback-only TRUSTED_PROXIES.
+    monkeypatch.setattr(config, "TRUSTED_PROXIES", ("127.0.0.1/32", "::1/128"))
+    monkeypatch.setattr(config, "TRUSTED_IP_HEADER", "x-real-ip")
+    spoof = SimpleNamespace(headers={"x-real-ip": "203.0.113.9"}, client=SimpleNamespace(host="198.51.100.44"))
+    assert http_helpers.client_ip(spoof) == "198.51.100.44"
 
 
 def test_check_image_bytes_validates_empty_corrupt_and_valid_png():
