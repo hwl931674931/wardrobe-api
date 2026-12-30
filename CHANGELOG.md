@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Added
+- **Idempotency & Replay Store Auditor** (`app/idempotency_audit.py`, `GET /health/idempotency`): inspects active/expired `used_nonce` backlog, `task_tombstones` error breakdown, and multi-attempt retry hotspots (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
+- **Online SQLite Backup & Integrity Verification CLI** (`app/backup_verify.py`, `python -m app.backup_verify`): performs hot backups via SQLite's Online Backup API, verifies `PRAGMA integrity_check` and required core tables, and outputs a SHA-256 checksum manifest.
 - **Task Cache & Stale-BLOB Auditor** (`app/cache_audit.py`, `GET /health/cache`): audits cached transparent-PNG footprint, expired reclaimable blobs, and repeat/duplicate source ratios (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
 - **HMAC-SHA256 Outbound Webhook Signer & Verifier** (`app/webhook_signer.py`, `python -m app.webhook_signer`): Stripe-style `t=<ts>,v1=<hex>` webhook signing, replay-window verification, and rolling dual-secret rotation support.
 - **SLO & Error-Budget Evaluator** (`app/slo_evaluator.py`, `GET /health/slo`): evaluates 5xx error rate, P95 latency compliance, and remaining error budget (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
