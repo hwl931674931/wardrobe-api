@@ -18,9 +18,12 @@ import pytest  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def _reset_vision_circuit_breaker():
+def _reset_security_and_circuit_state():
+    from app.abuse_guard import auth_failure_guard
     from app.circuit_breaker import vision_circuit_breaker
 
     vision_circuit_breaker.reset()
+    auth_failure_guard.reset()
     yield
     vision_circuit_breaker.reset()
+    auth_failure_guard.reset()
