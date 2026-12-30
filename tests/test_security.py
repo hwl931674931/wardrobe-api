@@ -450,7 +450,7 @@ def test_create_task_cannot_bypass_safety_precheck(client, monkeypatch, isolated
 
     # 查询任务状态：等待后台协程落盘，应为 failed / SAFETY_REJECTED，且从未调用生图接口
     body = {}
-    for _ in range(20):
+    for _ in range(40):
         q_tok = _sign_token(u, item)
         qr = client.get(
             f"/v1/wardrobe/transparent-tasks/{tkey}",
@@ -458,7 +458,7 @@ def test_create_task_cannot_bypass_safety_precheck(client, monkeypatch, isolated
         )
         assert qr.status_code == 200
         body = qr.json()
-        if body.get("status") != "processing":
+        if body.get("status") not in ("queued", "processing"):
             break
         time.sleep(0.025)
     assert body["status"] == "failed"
@@ -563,13 +563,19 @@ def test_internal_exception_does_not_leak(client, monkeypatch):
     assert r.status_code == 200
     tkey = r.json()["taskKey"]
 
-    qr = client.get(
-        f"/v1/wardrobe/transparent-tasks/{tkey}",
-        headers={"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u},
-    )
-    assert qr.status_code == 200
-    assert qr.json()["status"] == "failed"
-    assert "/etc/shadow" not in (qr.json().get("errorMessage") or "")
+    body_err = {}
+    for _ in range(40):
+        qr = client.get(
+            f"/v1/wardrobe/transparent-tasks/{tkey}",
+            headers={"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u},
+        )
+        assert qr.status_code == 200
+        body_err = qr.json()
+        if body_err.get("status") not in ("queued", "processing"):
+            break
+        time.sleep(0.025)
+    assert body_err["status"] == "failed"
+    assert "/etc/shadow" not in (body_err.get("errorMessage") or "")
 
 
 # ---------- 7. 直接上传开关、图片格式与尺寸校验 ----------
@@ -676,14 +682,20 @@ def test_happy_path_full_wardrobe_flow(client, monkeypatch):
     assert r_again.json()["reused"] is True
 
     # 3. query_task（确认 start 流程复用 precheck，未重复调两次视觉模型）
-    r_q = client.get(
-        f"/v1/wardrobe/transparent-tasks/{tkey}",
-        headers={"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u},
-    )
-    assert r_q.status_code == 200
-    assert r_q.json()["status"] == "succeeded"
-    assert r_q.json()["downloadUrl"] == f"/v1/wardrobe/transparent-tasks/{tkey}/download"
-    assert r_q.json()["describe"]["cloth"]["category"] == "上衣"
+    body_q = {}
+    for _ in range(40):
+        r_q = client.get(
+            f"/v1/wardrobe/transparent-tasks/{tkey}",
+            headers={"Authorization": f"Bearer {_sign_token(u, item)}", "user_hash": u},
+        )
+        assert r_q.status_code == 200
+        body_q = r_q.json()
+        if body_q.get("status") not in ("queued", "processing"):
+            break
+        time.sleep(0.025)
+    assert body_q["status"] == "succeeded"
+    assert body_q["downloadUrl"] == f"/v1/wardrobe/transparent-tasks/{tkey}/download"
+    assert body_q["describe"]["cloth"]["category"] == "上衣"
     assert mock_prov.analyze_calls == 1
 
     # 4. download_task
