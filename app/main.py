@@ -35,6 +35,7 @@ from .http_helpers import (
     validate_task_key as _validate_task_key,
     validate_user_hash as _validate_user_hash,
 )
+from .idempotency_audit import inspect_idempotency_store
 from .ingest_advisor import build_ingest_diagnostics
 from .logging_config import bind_request_id, configure_logging, unbind_request_id
 from .metrics import metrics
@@ -329,6 +330,20 @@ def health_cache(request: Request):
             raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
     db_file = str(getattr(storage, "_db_path", "") or f"{config.DATA_DIR}/wardrobe.db")
     return inspect_task_cache(db_file, download_ttl_sec=float(config.DOWNLOAD_TTL))
+
+
+@app.get("/health/idempotency")
+def health_idempotency(request: Request):
+    """Nonce replay backlog, tombstone error breakdown, and attempt retry hotspot inspector."""
+    if not config.METRICS_ENABLED:
+        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Not Found"})
+    required_token = str(getattr(config, "METRICS_TOKEN", "") or "").strip()
+    if required_token:
+        supplied = extract_bearer_token(request.headers.get("authorization"))
+        if not supplied or not hmac.compare_digest(supplied, required_token):
+            raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
+    db_file = str(getattr(storage, "_db_path", "") or f"{config.DATA_DIR}/wardrobe.db")
+    return inspect_idempotency_store(db_file)
 
 
 @app.post("/v1/wardrobe/items/{item_id}/resume")
