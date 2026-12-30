@@ -25,6 +25,7 @@ from .auth import extract_bearer_token, sign_user_hash, task_key, verify_relay_t
 from .batch_ingest import MAX_BATCH_ITEMS, evaluate_batch_ingest
 from .cache_headers import compute_etag, etag_matches
 from .circuit_breaker import vision_circuit_breaker
+from .cluster_health import collect_cluster_health
 from .cost_estimator import summarize_db_cost
 from .http_helpers import (
     check_image_bytes as _check_image_bytes,
@@ -244,6 +245,12 @@ def health_ready():
 
     report = evaluate_readiness()
     return JSONResponse(status_code=200 if report["ready"] else 503, content=report)
+
+
+@app.get("/health/cluster")
+def health_cluster():
+    report = collect_cluster_health()
+    return JSONResponse(status_code=200 if report["status"] == "ok" else 503, content=report)
 
 
 @app.get("/health/metrics")
