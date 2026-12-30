@@ -17,10 +17,13 @@ from app import config, main
 def _garment_png(color=(45, 90, 140), stripe=False) -> bytes:
     img = Image.new("RGB", (240, 240), (238, 235, 230))
     draw = ImageDraw.Draw(img)
-    draw.rectangle([48, 36, 192, 204], fill=color, outline=(25, 35, 50), width=4)
     if stripe:
-        for y in range(48, 200, 20):
-            draw.rectangle([48, y, 192, y + 6], fill=(245, 245, 245))
+        # Distinct asymmetric vertical-stripe & diagonal silhouette so dHash is far (>20 bits) on all Pillow versions.
+        for x in range(16, 224, 24):
+            draw.rectangle([x, 20, x + 10, 220], fill=color)
+        draw.polygon([(20, 20), (220, 120), (20, 220)], fill=(25, 35, 50))
+    else:
+        draw.rectangle([48, 36, 192, 204], fill=color, outline=(25, 35, 50), width=4)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
