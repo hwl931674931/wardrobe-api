@@ -92,7 +92,7 @@ if redis_coordinator.enabled:
 
 app = FastAPI(
     title="饭饭OOTD 透明图中转",
-    version="1.5.0",
+    version="1.6.0",
     docs_url="/docs" if config.ENABLE_DOCS else None,
     redoc_url="/redoc" if config.ENABLE_DOCS else None,
     openapi_url="/openapi.json" if config.ENABLE_DOCS else None,

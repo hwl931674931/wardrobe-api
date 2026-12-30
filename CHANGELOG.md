@@ -2,9 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [v1.6.0] - 2026-12-30
+
+Major personalization, cost-intelligence, commercial-extension, and production-ops milestone consolidating Waves 11–15.
 
 ### Added
+- **Unified Production Deploy Preflight CLI** (`python -m app.deploy_preflight [--with-bench] [--json]`): combines readiness, security compliance grading (`A+/B/C`), OpenAPI auth-surface verification, and optional CPU micro-benchmarks into one rollout gate.
 - **Tiered Tenant Quota Engine** (`app/tenant_quota.py`): defines `free` / `pro` / `enterprise` quota policies, `user_hash:tier` override parsing, and remaining-budget / upgrade evaluation.
 - **Unified Offline Security Compliance Report CLI** (`python -m app.security_report`): aggregates `env_doctor`, secret-entropy, key-rotation, and OpenAPI `/v1/*` auth-surface audits into a non-secret A+/B/C compliance report (Markdown or `--json`).
 - **AI Spend & Savings Estimator** (`app/cost_estimator.py`, `GET /health/cost-summary`): estimates recent upstream AI spend and money saved by `dHash` duplicate screening & `resume` PNG reuse (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
@@ -13,7 +16,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - **Zero-Downtime Key Rotation CLI** (`python -m app.key_rotation`): generates 256-bit hex secrets, audits active rotation state, and emits a concrete two-phase drain runbook.
 - **Aesthetic Preference Scoring & Re-Ranking** (`app/taste_scoring.py`, `POST /v1/wardrobe/taste-rank`): stateless implicit feedback weight updates (`wear_confirm`, `slot_replace`, `batch_skip`) and explainable personalized outfit candidate ranking.
 - **Commercial Virtual Try-On Extension Contract** (`app/vton_contract.py`, `docs/commercial-vton-extension.md`): zero-coupling `TryOnProvider` protocol, `VtonRegistry`, strict biometric consent + HTTPS validation, and AI-generated content provenance metadata.
-- **Offline CPU Pipeline Benchmark & Architecture Moat Doc** (`python -m app.bench_local`, `docs/architecture-moat.md`), expanding automated pytest suite to **204 tests**.
+- **Offline CPU Pipeline Benchmark & Architecture Moat Doc** (`python -m app.bench_local`, `docs/architecture-moat.md`), expanding automated pytest suite to **218 tests** (Ruff 0 errors, Mypy 55 files 0 errors, >86% coverage).
 
 ## [v1.5.0] - 2026-12-30
 
@@ -119,6 +122,7 @@ Initial public release.
 - POST /v1/wardrobe/describe
 - Requests are authenticated with short-lived HMAC tokens signed with RELAY_SIGNING_SECRET.
 
+[v1.6.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.6.0
 [v1.5.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.5.0
 [v1.4.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.4.0
 [v1.3.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.3.0
