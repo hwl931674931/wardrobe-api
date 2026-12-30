@@ -23,6 +23,7 @@ from . import config
 from .abuse_guard import auth_failure_guard
 from .auth import extract_bearer_token, sign_user_hash, task_key, verify_relay_token
 from .batch_ingest import MAX_BATCH_ITEMS, evaluate_batch_ingest
+from .cache_audit import inspect_task_cache
 from .cache_headers import compute_etag, etag_matches
 from .circuit_breaker import vision_circuit_breaker
 from .cluster_health import collect_cluster_health
@@ -314,6 +315,20 @@ def health_slo(request: Request):
         if not supplied or not hmac.compare_digest(supplied, required_token):
             raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
     return evaluate_service_slo(metrics.snapshot())
+
+
+@app.get("/health/cache")
+def health_cache(request: Request):
+    """Task PNG blob cache footprint, stale-blob reclaimability, and reuse inspector."""
+    if not config.METRICS_ENABLED:
+        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Not Found"})
+    required_token = str(getattr(config, "METRICS_TOKEN", "") or "").strip()
+    if required_token:
+        supplied = extract_bearer_token(request.headers.get("authorization"))
+        if not supplied or not hmac.compare_digest(supplied, required_token):
+            raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
+    db_file = str(getattr(storage, "_db_path", "") or f"{config.DATA_DIR}/wardrobe.db")
+    return inspect_task_cache(db_file, download_ttl_sec=float(config.DOWNLOAD_TTL))
 
 
 @app.post("/v1/wardrobe/items/{item_id}/resume")
