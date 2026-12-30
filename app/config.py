@@ -80,12 +80,24 @@ VISION_INLINE_JPEG_QUALITY = int(_get("VISION_INLINE_JPEG_QUALITY", "82"))
 # ===== 认证/签名密钥（云函数与 FastAPI 两端共用，需一致）=====
 TASK_SIGNING_SECRET = _get("TASK_SIGNING_SECRET", "")
 RELAY_SIGNING_SECRET = _get("RELAY_SIGNING_SECRET", "")
+# 零停机密钥轮换过渡期旧密钥（轮换完成后清空即可）
+RELAY_SIGNING_SECRET_PREVIOUS = _get("RELAY_SIGNING_SECRET_PREVIOUS", "")
 
 # ===== 安全开关与边界配置 =====
 # 生产环境默认关闭 OpenAPI/Swagger 文档路由
 ENABLE_DOCS = _get_bool("ENABLE_DOCS", False)
 # 生产环境默认关闭内存指标端点（仅在需要内部监控时开启）
 METRICS_ENABLED = _get_bool("METRICS_ENABLED", False)
+# 可选：为 /health/metrics 配置独立 Bearer 令牌，避免内网横向暴露指标
+METRICS_TOKEN = _get("METRICS_TOKEN", "")
+# 是否启用 HSTS 响应头（仅在 HTTPS 反向代理后启用）
+ENABLE_HSTS = _get_bool("ENABLE_HSTS", False)
+# 可信反向代理 CIDR 列表（仅来自这些来源的 X-Real-IP / X-Forwarded-For 才会被采信；* 表示兼容旧行为）
+TRUSTED_PROXIES = _get_list("TRUSTED_PROXIES") or ("127.0.0.1/32", "::1/128")
+# 鉴权失败暴力探测防护（窗口内连续 401 超过阈值则临时封禁该 IP；0 表示关闭）
+AUTH_FAIL_BAN_THRESHOLD = max(0, int(_get("AUTH_FAIL_BAN_THRESHOLD", "20")))
+AUTH_FAIL_WINDOW_SEC = max(10, int(_get("AUTH_FAIL_WINDOW_SEC", "300")))
+AUTH_FAIL_BAN_SEC = max(10, int(_get("AUTH_FAIL_BAN_SEC", "300")))
 # 日志输出格式（text | json）与级别
 LOG_FORMAT = _get("LOG_FORMAT", "text").lower()
 LOG_LEVEL = _get("LOG_LEVEL", "INFO").upper()
