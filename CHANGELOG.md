@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Aesthetic Preference Scoring & Re-Ranking** (`app/taste_scoring.py`, `POST /v1/wardrobe/taste-rank`): stateless implicit feedback weight updates (`wear_confirm`, `slot_replace`, `batch_skip`) and explainable personalized outfit candidate ranking.
+- **Commercial Virtual Try-On Extension Contract** (`app/vton_contract.py`, `docs/commercial-vton-extension.md`): zero-coupling `TryOnProvider` protocol, `VtonRegistry`, strict biometric consent + HTTPS validation, and AI-generated content provenance metadata.
+- **Offline CPU Pipeline Benchmark & Architecture Moat Doc** (`python -m app.bench_local`, `docs/architecture-moat.md`), expanding automated pytest suite to **204 tests**.
+
 ## [v1.5.0] - 2026-12-30
 
 Zero-cost pre-cutout garment ingest screening: perceptual dHash near-duplicate detection, dominant color extraction, and photo quality scoring before spending AI matting quota.
