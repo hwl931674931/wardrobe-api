@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Added
+- **Batch Zero-Cost Ingest Screening** (`app/batch_ingest.py`, `POST /v1/wardrobe/batch-ingest-check`): screens up to 20 garment URLs in one call with both existing-wardrobe and intra-batch `dHash` deduplication.
+- **Zero-Downtime Key Rotation CLI** (`python -m app.key_rotation`): generates 256-bit hex secrets, audits active rotation state, and emits a concrete two-phase drain runbook.
 - **Aesthetic Preference Scoring & Re-Ranking** (`app/taste_scoring.py`, `POST /v1/wardrobe/taste-rank`): stateless implicit feedback weight updates (`wear_confirm`, `slot_replace`, `batch_skip`) and explainable personalized outfit candidate ranking.
 - **Commercial Virtual Try-On Extension Contract** (`app/vton_contract.py`, `docs/commercial-vton-extension.md`): zero-coupling `TryOnProvider` protocol, `VtonRegistry`, strict biometric consent + HTTPS validation, and AI-generated content provenance metadata.
 - **Offline CPU Pipeline Benchmark & Architecture Moat Doc** (`python -m app.bench_local`, `docs/architecture-moat.md`), expanding automated pytest suite to **204 tests**.
