@@ -44,6 +44,7 @@ from .redis_store import redis_coordinator
 from .request_id import sanitize_or_create_request_id
 from .security_headers import apply_security_headers, content_length_exceeds_limit
 from .shutdown import shutdown_coordinator
+from .taste_scoring import rank_outfit_candidates
 from .storage import storage
 from .tasks import schedule, task_store
 from .url_guard import download_image_safely
@@ -385,6 +386,32 @@ async def resume_item(
             error_code=None,
         )
     return _pipeline_view(storage.get_pipeline(clean_user, clean_item_id))
+
+
+@app.post("/v1/wardrobe/taste-rank")
+async def taste_rank(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    user_hash: Optional[str] = Header(None, convert_underscores=False),
+):
+    """基于用户隐式审美偏好权重对候选穿搭进行可解释个性化重排。"""
+    ip = _client_ip(request)
+    _, clean_user = _verified_payload(authorization, user_hash, "taste-rank")
+    if not storage.allow_read_rate(clean_user, ip):
+        raise HTTPException(429, detail={"code": "RATE_LIMITED", "message": "请求过于频繁，请稍后再试"})
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, detail={"code": "INVALID_JSON", "message": "请求体必须为合法 JSON"})
+    if not isinstance(body, dict):
+        raise HTTPException(400, detail={"code": "INVALID_JSON", "message": "请求体必须为 JSON 对象"})
+    candidates = body.get("candidates")
+    if not isinstance(candidates, list) or len(candidates) > 50:
+        raise HTTPException(400, detail={"code": "BAD_CANDIDATES", "message": "candidates 必须为不超过 50 项的数组"})
+    profile = body.get("profile") if isinstance(body.get("profile"), dict) else None
+    scene_id = str(body.get("scene_id") or "").strip()[:32]
+    ranked = rank_outfit_candidates(profile, candidates, scene_id=scene_id)
+    return {"ranked": ranked, "count": len(ranked)}
 
 
 @app.post("/v1/wardrobe/ingest-check")
