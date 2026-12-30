@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [v1.4.0] - 2026-12-30
+
+Defense-in-depth security hardening across authentication, proxy trust boundaries, SSRF/file inspection, abuse protection, HTTP security headers, and secret auditing.
+
+### Added
+- **Zero-Downtime HMAC Key Rotation** (`app/auth.py`, `app/config.py`): supports `RELAY_SIGNING_SECRET_PREVIOUS` with constant-time multi-key signature verification (no early exit) plus strict ASCII & 64-char hex token validation.
+- **Trusted Proxy CIDR Anti-IP-Spoofing** (`app/ip_trust.py`, `app/http_helpers.py`): honors `X-Real-IP` / right-to-left `X-Forwarded-For` only when the connecting peer matches `TRUSTED_PROXIES` (default `127.0.0.1/32,::1/128`), blocking spoofed client IP headers from untrusted callers.
+- **Hardened SSRF & File Magic-Byte Inspection** (`app/url_guard.py`, `app/file_signature.py`): blocks CGNAT (`100.64.0.0/10`), Cloud IMDS (`169.254.169.254/32`, `fd00:ec2::254/128`), NAT64, 6to4, benchmarking/IETF reserved networks, backslash/DEL URL tricks, and DNS-rebinding peer IPs; validates response MIME and PNG/JPEG/WEBP leading magic bytes on the first chunk to reject HTML/SVG/JS/PDF payloads.
+- **Per-IP 401 Brute-Force Guard** (`app/abuse_guard.py`, `app/main.py`): sliding-window `AuthFailureGuard` temporarily bans abusive IPs (`429` + `Retry-After`) after repeated 401s (`AUTH_FAIL_BAN_THRESHOLD=20`, `AUTH_FAIL_WINDOW_SEC=300`, `AUTH_FAIL_BAN_SEC=300`) and emits `security_auth_fail_total` / `security_auth_ban_total` metrics.
+- **OWASP API Security Headers, Early 413 DoS Guard & Metrics Auth** (`app/security_headers.py`, `app/main.py`): adds `Content-Security-Policy`, `Permissions-Policy`, `Cross-Origin-Resource-Policy`, `X-Permitted-Cross-Domain-Policies`, optional `ENABLE_HSTS`, early `Content-Length` 413 rejection, and optional `METRICS_TOKEN` Bearer auth for `/health/metrics`.
+- **Secret Entropy & Posture Auditor** (`app/secret_audit.py`, `app/env_doctor.py`): checks secret length, Shannon entropy, placeholder patterns, key separation (`RELAY_SIGNING_SECRET != TASK_SIGNING_SECRET`), active key-rotation reminders, and `TRUSTED_PROXIES=*` / unauthenticated metrics warnings.
+- Expanded automated pytest suite to **192 tests** (Ruff 0 errors, Mypy 43 files 0 errors, >84% coverage) and updated [docs/security-hardening.md](docs/security-hardening.md).
+
 ## [v1.3.0] - 2026-12-30
 
 Image quality diagnostics, dominant garment color extraction, HTTP ETag downloads, and privacy-masked audit export.
@@ -83,6 +96,7 @@ Initial public release.
 - POST /v1/wardrobe/describe
 - Requests are authenticated with short-lived HMAC tokens signed with RELAY_SIGNING_SECRET.
 
+[v1.4.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.4.0
 [v1.3.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.3.0
 [v1.2.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.2.0
 [v1.1.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.1.0

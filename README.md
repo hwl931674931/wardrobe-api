@@ -194,13 +194,15 @@ Task state is stored in the local database at `DATA_DIR`, defaulting to `/app/da
 
 ### Security notes
 
-- Do not commit `.env` or place API keys in the image.
-- Keep API documentation and direct file upload disabled in production.
+- Do not commit `.env` or place API keys in the image; run `python -m app.env_doctor` to audit secret entropy, placeholder patterns, and key separation (`RELAY_SIGNING_SECRET != TASK_SIGNING_SECRET`).
+- Supports zero-downtime key rotation via `RELAY_SIGNING_SECRET_PREVIOUS`.
+- Keep API documentation and direct file upload disabled in production, and set `METRICS_TOKEN` if `METRICS_ENABLED=true`.
 - Set `ALLOWED_IMAGE_HOSTS` before exposing the service. Do not leave it empty.
-- Run the service behind a reverse proxy, bind it to loopback, and pass the client address in `X-Real-IP`.
-- Private, loopback, and link-local image targets are rejected, and every redirect is checked before use.
+- Run behind a reverse proxy bound to loopback and restrict `TRUSTED_PROXIES` (default `127.0.0.1/32,::1/128`) so untrusted callers cannot spoof `X-Real-IP` / `X-Forwarded-For`.
+- Private, loopback, link-local, CGNAT, Cloud IMDS (`169.254.169.254` / `fd00:ec2::254`), NAT64, and 6to4 image targets are blocked with redirect, peer-IP, MIME, and PNG/JPEG/WEBP magic-byte verification.
+- Repeated `401` authentication failures per IP trigger automatic temporary `429` cooldown (`AuthFailureGuard`), and all responses include OWASP API security headers (`CSP`, `Permissions-Policy`, `CORP`, optional `ENABLE_HSTS`) plus early `413` `Content-Length` DoS protection.
 - PNG results are validated for the PNG signature, alpha channel, and real transparent pixels.
-- The image runs one worker. Scale horizontally only after moving the in-memory source-image handoff and concurrency gate to shared infrastructure.
+- See [docs/security-hardening.md](docs/security-hardening.md) for the full production hardening runbook.
 
 ### License
 
@@ -210,6 +212,6 @@ Dual-licensed under the [GNU AGPL-3.0](LICENSE) and a [commercial license](COMME
 
 | wardrobe-api | [wardrobe](https://github.com/hwl931674931/wardrobe) Mini Program |
 |---|---|
-| `v1.3.x` | `v1.3.x` (backward-compatible with `v0.1.x` – `v1.2.x`) |
+| `v1.4.x` | `v1.3.x` (backward-compatible with `v0.1.x` – `v1.3.x`) |
 
 More documentation: [API Contract](docs/api-contract.md) · [Error Codes](docs/api-error-codes.md) · [Observability](docs/observability.md) · [Providers](docs/providers.md) · [Production Checklist](docs/production-checklist.md) · [Security Hardening](docs/security-hardening.md) · [Upgrade to v1.0](docs/upgrade-v1.md)

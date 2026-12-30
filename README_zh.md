@@ -185,12 +185,14 @@ app/
 
 ### 安全说明
 
-- 不要提交 `.env`，也不要把 API key 写入镜像。
-- 生产环境保持 API 文档关闭。
-- 服务应放在反向代理后面，并由代理传入 `X-Real-IP`。
-- 服务拒绝内网、回环和链路本地图片地址，并在跟随重定向前重新校验目标。
+- 不要提交 `.env`，也不要把 API key 写入镜像；启动前运行 `python -m app.env_doctor` 自动审计密钥熵值、占位符和密钥分离（`RELAY_SIGNING_SECRET != TASK_SIGNING_SECRET`）。
+- 支持通过 `RELAY_SIGNING_SECRET_PREVIOUS` 实现签名密钥零停机轮换。
+- 生产环境保持 API 文档与直传关闭；开启 `METRICS_ENABLED=true` 时建议配置 `METRICS_TOKEN` Bearer 鉴权。
+- 服务应放在反向代理后面并配置 `TRUSTED_PROXIES` 白名单（默认仅 `127.0.0.1/32,::1/128`），防止公网直连伪造 `X-Real-IP` / `X-Forwarded-For`。
+- 拒绝内网、回环、链路本地、CGNAT、云元数据 IMDS（`169.254.169.254` / `fd00:ec2::254`）、NAT64 与 6to4 地址，逐跳校验重定向与真实连接对端 IP，并在首块校验 MIME 与 PNG/JPEG/WEBP 魔数防止 SVG/HTML/JS 伪装。
+- 针对 `/v1/*` 接口内置单 IP 401 暴力破解滑动窗口封禁（`AuthFailureGuard`），自动返回 `429` 与 `Retry-After`；全部响应附带 OWASP API 安全头（`CSP`、`Permissions-Policy`、`CORP`、可选 `ENABLE_HSTS`）与前置 `413 Content-Length` 防护。
 - 下载的 PNG 会校验文件头、alpha 通道和真实透明像素。
-- 镜像默认只运行一个 worker。多 worker 扩展前，需要先把内存中的原图交接和并发控制移到共享基础设施。
+- 完整生产加固手册见 [docs/security-hardening.md](docs/security-hardening.md)。
 
 ### 许可协议
 
@@ -200,6 +202,6 @@ app/
 
 | wardrobe-api | [wardrobe](https://github.com/hwl931674931/wardrobe) 小程序 |
 |---|---|
-| `v1.3.x` | `v1.3.x`（向下兼容 `v0.1.x` – `v1.2.x`） |
+| `v1.4.x` | `v1.3.x`（向下兼容 `v0.1.x` – `v1.3.x`） |
 
 更多文档：[接口契约](docs/api-contract.md) · [错误码参考](docs/api-error-codes.md) · [可观测性](docs/observability.md) · [供应商适配](docs/providers.md) · [生产检查清单](docs/production-checklist.md) · [安全加固](docs/security-hardening.md) · [升级至 v1.0](docs/upgrade-v1.md)
