@@ -29,6 +29,7 @@ def test_export_audit_rows_outputs_masked_jsonl_and_csv(capsys):
             status="succeeded",
             elapsed_ms=420,
         )
+        store._conn.close()
 
         jsonl = export_audit_rows(db_path, fmt="jsonl", limit=10)
         rows = [json.loads(line) for line in jsonl.strip().splitlines()]
