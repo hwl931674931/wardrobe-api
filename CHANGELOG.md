@@ -2,7 +2,9 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [v1.7.0] - 2026-12-31
+
+Major production observability, operational resilience, webhook security, and SQLite maintenance milestone consolidating **Waves 16–20** (expanded automated pytest suite to **243 tests**, **87.26% coverage**, Ruff 0 errors, Mypy 65 files 0 errors).
 
 ### Added
 - **Idempotency & Replay Store Auditor** (`app/idempotency_audit.py`, `GET /health/idempotency`): inspects active/expired `used_nonce` backlog, `task_tombstones` error breakdown, and multi-attempt retry hotspots (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
@@ -136,6 +138,7 @@ Initial public release.
 - POST /v1/wardrobe/describe
 - Requests are authenticated with short-lived HMAC tokens signed with RELAY_SIGNING_SECRET.
 
+[v1.7.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.7.0
 [v1.6.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.6.0
 [v1.5.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.5.0
 [v1.4.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.4.0
