@@ -42,6 +42,7 @@ from .png_check import is_valid_transparent_png
 from .providers.arcai import close_http_client
 from .providers.base import ProviderError
 from .providers.registry import get_provider
+from .queue_inspector import inspect_task_queue
 from .rate_limit import global_concurrency
 from .redis_store import redis_coordinator
 from .request_id import sanitize_or_create_request_id
@@ -285,6 +286,20 @@ def health_cost_summary(request: Request, limit: int = 1000):
             raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
     db_file = str(getattr(storage, "_db_path", "") or f"{config.DATA_DIR}/wardrobe.db")
     return summarize_db_cost(db_file, limit=limit)
+
+
+@app.get("/health/queue")
+def health_queue(request: Request):
+    """查询任务队列积压、超时卡死任务数与近期失败率（受 METRICS_ENABLED + METRICS_TOKEN 保护）。"""
+    if not config.METRICS_ENABLED:
+        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Not Found"})
+    required_token = str(getattr(config, "METRICS_TOKEN", "") or "").strip()
+    if required_token:
+        supplied = extract_bearer_token(request.headers.get("authorization"))
+        if not supplied or not hmac.compare_digest(supplied, required_token):
+            raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
+    db_file = str(getattr(storage, "_db_path", "") or f"{config.DATA_DIR}/wardrobe.db")
+    return inspect_task_queue(db_file)
 
 
 @app.post("/v1/wardrobe/items/{item_id}/resume")
