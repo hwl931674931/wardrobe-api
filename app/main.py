@@ -31,6 +31,7 @@ from .http_helpers import (
     validate_task_key as _validate_task_key,
     validate_user_hash as _validate_user_hash,
 )
+from .ingest_advisor import build_ingest_diagnostics
 from .logging_config import bind_request_id, configure_logging, unbind_request_id
 from .metrics import metrics
 from .pipeline_view import pipeline_view as _pipeline_view, precheck_passed as _precheck_passed
@@ -88,7 +89,7 @@ if redis_coordinator.enabled:
 
 app = FastAPI(
     title="饭饭OOTD 透明图中转",
-    version="1.4.0",
+    version="1.5.0",
     docs_url="/docs" if config.ENABLE_DOCS else None,
     redoc_url="/redoc" if config.ENABLE_DOCS else None,
     openapi_url="/openapi.json" if config.ENABLE_DOCS else None,
@@ -384,6 +385,48 @@ async def resume_item(
             error_code=None,
         )
     return _pipeline_view(storage.get_pipeline(clean_user, clean_item_id))
+
+
+@app.post("/v1/wardrobe/ingest-check")
+async def ingest_check(
+    request: Request,
+    item_id: str = Form(...),
+    image_url: str = Form(...),
+    existing_hashes_json: Optional[str] = Form(None),
+    authorization: Optional[str] = Header(None),
+    user_hash: Optional[str] = Header(None, convert_underscores=False),
+):
+    """零上游费用入库预检：检测画质、主色与感知哈希去重，避免重复或低质图片浪费 AI 抠图额度。"""
+    clean_item_id = _validate_item_id(item_id)
+    ip = _client_ip(request)
+    _, clean_user = _verified_payload(authorization, user_hash, clean_item_id)
+    if not storage.allow_read_rate(clean_user, ip):
+        raise HTTPException(429, detail={"code": "RATE_LIMITED", "message": "请求过于频繁，请稍后再试"})
+
+    existing_hashes: list[dict] = []
+    if existing_hashes_json:
+        if len(existing_hashes_json) > 65536:
+            raise HTTPException(400, detail={"code": "BAD_HASH_LIST", "message": "existing_hashes_json 过长"})
+        try:
+            parsed = json.loads(existing_hashes_json)
+            if not isinstance(parsed, list):
+                raise ValueError("not a list")
+            existing_hashes = [item for item in parsed[:500] if isinstance(item, dict)]
+        except Exception:
+            raise HTTPException(400, detail={"code": "BAD_HASH_LIST", "message": "existing_hashes_json 格式无效"})
+
+    content, _, _ = await download_image_safely(image_url.strip())
+    _check_image_bytes(content)
+    diag = build_ingest_diagnostics(content, existing_hashes=existing_hashes)
+    storage.audit(
+        "ingest_check",
+        user_hash=sign_user_hash(clean_user),
+        item_id=clean_item_id,
+        client_ip=ip,
+        provider="local",
+        status="ok" if diag["should_proceed"] else "advisory",
+    )
+    return diag
 
 
 @app.post("/v1/wardrobe/precheck")
