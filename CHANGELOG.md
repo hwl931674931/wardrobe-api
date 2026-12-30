@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [v1.3.0] - 2026-12-30
+
+Image quality diagnostics, dominant garment color extraction, HTTP ETag downloads, and privacy-masked audit export.
+
+### Added
+- **Dominant Foreground Color Extractor** (`app/color_extractor.py`): pure-Pillow color quantization on opaque garment pixels returning `#rrggbb` hex, coverage ratios, and bilingual Chinese/English wardrobe color labels.
+- **Pre-Flight Image Quality Analyzer** (`app/image_quality.py`): checks resolution, exposure (under/overexposed luma), and edge sharpness variance with deterministic 0–100 quality scores and warning codes.
+- **HTTP ETag & `304 Not Modified` Downloads** (`app/cache_headers.py` + `app/main.py`): computes strong SHA-256 ETags on `/v1/wardrobe/transparent-tasks/{taskKey}/download` and honors `If-None-Match` when `ONE_TIME_DOWNLOAD=false`.
+- **Per-Provider Latency/Success Tracker & Rate Policy** (`app/provider_metrics.py`, `app/rate_policy.py`): structured `Retry-After` quota evaluation and per-provider success-rate breakdown.
+- **Privacy-Masked Audit Exporter CLI** (`python -m app.audit_export`): exports recent SQLite audit records as JSONL or CSV with client IPs masked (`x.x.x.0` / `xxxx::`) and hashes truncated.
+- Expanded automated pytest suite to **170 tests** (Ruff 0 errors, Mypy 38 files 0 errors, >84% coverage).
+
 ## [v1.2.0] - 2026-12-27
 
 Studio cutout polish, multi-worker Redis coordination, Prometheus/Grafana observability, and GHCR multi-arch container distribution.
@@ -71,6 +83,7 @@ Initial public release.
 - POST /v1/wardrobe/describe
 - Requests are authenticated with short-lived HMAC tokens signed with RELAY_SIGNING_SECRET.
 
+[v1.3.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.3.0
 [v1.2.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.2.0
 [v1.1.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.1.0
 [v1.0.0]: https://github.com/hwl931674931/wardrobe-api/releases/tag/v1.0.0

@@ -200,6 +200,6 @@ app/
 
 | wardrobe-api | [wardrobe](https://github.com/hwl931674931/wardrobe) 小程序 |
 |---|---|
-| `v1.2.x` | `v1.2.x`（向下兼容 `v0.1.x` – `v1.1.x`） |
+| `v1.3.x` | `v1.3.x`（向下兼容 `v0.1.x` – `v1.2.x`） |
 
 更多文档：[接口契约](docs/api-contract.md) · [错误码参考](docs/api-error-codes.md) · [可观测性](docs/observability.md) · [供应商适配](docs/providers.md) · [生产检查清单](docs/production-checklist.md) · [安全加固](docs/security-hardening.md) · [升级至 v1.0](docs/upgrade-v1.md)
