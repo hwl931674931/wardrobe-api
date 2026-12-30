@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Cluster & Worker Runtime Health Endpoint** (`app/cluster_health.py`, `GET /health/cluster`): reports single-worker SQLite vs multi-worker Redis mode, Redis probe connectivity, vision circuit breaker states, and process uptime without exposing secrets.
+- **SQLite WAL Checkpoint & Pruning CLI** (`python -m app.storage_maintenance`): prunes expired `used_nonces` and old `audit_log` rows, executes `PRAGMA wal_checkpoint(TRUNCATE)` and `PRAGMA optimize`, and reports reclaimed storage stats.
+
 ## [v1.6.0] - 2026-12-30
 
 Major personalization, cost-intelligence, commercial-extension, and production-ops milestone consolidating Waves 11–15.
