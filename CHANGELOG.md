@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Added
+- **Per-Stage Latency Budget & Tail-Spike Inspector** (`app/latency_budget.py`, `GET /health/latency-budget`): evaluates observed latency histograms against P95 budgets and flags P99/P50 tail amplification spikes (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
+- **Reproducible Service Capability Manifest CLI** (`app/release_manifest.py`, `python -m app.release_manifest`): emits a secret-free JSON manifest of service version, `/v1/*` and `/health/*` route surface SHA-256 fingerprint, and active security posture flags.
 - **Garment Pipeline Funnel & Stall Inspector** (`app/pipeline_audit.py`, `GET /health/pipeline`): tracks `precheck -> generate -> describe -> done/failed` conversion rates, stalled jobs, and Top-5 pipeline error codes (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
 - **Data-Retention Policy Simulator CLI** (`app/retention_policy.py`, `python -m app.retention_policy`): read-only estimator reporting purge-eligible rows across `tasks`, `audit_log`, `used_nonce`, `rate_hit`, and `pipeline` plus reclaimable PNG BLOB bytes.
 - **Daily Quota Saturation & Heavy-User Inspector** (`app/quota_analytics.py`, `GET /health/quotas`): summarizes daily active users, near-cap/at-cap saturation ratio, and privacy-masked top consumers (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
