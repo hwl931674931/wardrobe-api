@@ -39,6 +39,7 @@ from .idempotency_audit import inspect_idempotency_store
 from .ingest_advisor import build_ingest_diagnostics
 from .logging_config import bind_request_id, configure_logging, unbind_request_id
 from .metrics import metrics
+from .pipeline_audit import inspect_pipeline_funnel
 from .pipeline_view import pipeline_view as _pipeline_view, precheck_passed as _precheck_passed
 from .png_check import is_valid_transparent_png
 from .providers.arcai import close_http_client
@@ -359,6 +360,20 @@ def health_quotas(request: Request):
             raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
     db_file = str(getattr(storage, "_db_path", "") or f"{config.DATA_DIR}/wardrobe.db")
     return inspect_daily_quotas(db_file, daily_limit=int(config.DAILY_QUOTA))
+
+
+@app.get("/health/pipeline")
+def health_pipeline(request: Request):
+    """Garment processing pipeline stage funnel, stall detector, and failure-code breakdown."""
+    if not config.METRICS_ENABLED:
+        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Not Found"})
+    required_token = str(getattr(config, "METRICS_TOKEN", "") or "").strip()
+    if required_token:
+        supplied = extract_bearer_token(request.headers.get("authorization"))
+        if not supplied or not hmac.compare_digest(supplied, required_token):
+            raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
+    db_file = str(getattr(storage, "_db_path", "") or f"{config.DATA_DIR}/wardrobe.db")
+    return inspect_pipeline_funnel(db_file)
 
 
 @app.post("/v1/wardrobe/items/{item_id}/resume")
