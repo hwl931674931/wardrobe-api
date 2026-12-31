@@ -46,6 +46,8 @@ from .png_check import is_valid_transparent_png
 from .providers.arcai import close_http_client
 from .providers.base import ProviderError
 from .providers.registry import get_provider
+from .provider_metrics import provider_metrics
+from .provider_sla import evaluate_provider_sla
 from .queue_inspector import inspect_task_queue
 from .quota_analytics import inspect_daily_quotas
 from .rate_limit import global_concurrency
@@ -388,6 +390,19 @@ def health_latency_budget(request: Request):
         if not supplied or not hmac.compare_digest(supplied, required_token):
             raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
     return evaluate_latency_budgets(metrics.snapshot())
+
+
+@app.get("/health/providers")
+def health_providers(request: Request):
+    """Multi-channel AI provider SLA grade and failover advisory scoreboard."""
+    if not config.METRICS_ENABLED:
+        raise HTTPException(404, detail={"code": "NOT_FOUND", "message": "Not Found"})
+    required_token = str(getattr(config, "METRICS_TOKEN", "") or "").strip()
+    if required_token:
+        supplied = extract_bearer_token(request.headers.get("authorization"))
+        if not supplied or not hmac.compare_digest(supplied, required_token):
+            raise HTTPException(401, detail={"code": "UNAUTHORIZED", "message": "指标访问凭证无效"})
+    return evaluate_provider_sla(provider_metrics.report())
 
 
 @app.post("/v1/wardrobe/items/{item_id}/resume")
