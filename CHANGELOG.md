@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Daily Quota Saturation & Heavy-User Inspector** (`app/quota_analytics.py`, `GET /health/quotas`): summarizes daily active users, near-cap/at-cap saturation ratio, and privacy-masked top consumers (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
+- **Secret-Redacted Runtime Config Exporter & Drift Diff CLI** (`app/config_snapshot.py`, `python -m app.config_snapshot [--diff baseline.json]`): exports all runtime config keys with secrets and URL credentials strictly redacted and detects staging/prod configuration drift.
+
 ## [v1.7.0] - 2026-12-31
 
 Major production observability, operational resilience, webhook security, and SQLite maintenance milestone consolidating **Waves 16–20** (expanded automated pytest suite to **243 tests**, **87.26% coverage**, Ruff 0 errors, Mypy 65 files 0 errors).
