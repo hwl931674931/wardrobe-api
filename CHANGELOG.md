@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Added
+- **Multi-Channel AI Provider SLA Scoreboard** (`app/provider_sla.py`, `GET /health/providers`): grades upstream vision/cutout providers (`A/B/C/F`) by success rate and average latency with failover advisories (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
+- **Mini Program Relay Contract Verifier CLI** (`app/client_sdk_check.py`, `python -m app.client_sdk_check`): verifies all 10 required `/v1/wardrobe/*` endpoints and auth headers exist in the OpenAPI schema to prevent breaking client regressions.
 - **Per-Stage Latency Budget & Tail-Spike Inspector** (`app/latency_budget.py`, `GET /health/latency-budget`): evaluates observed latency histograms against P95 budgets and flags P99/P50 tail amplification spikes (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
 - **Reproducible Service Capability Manifest CLI** (`app/release_manifest.py`, `python -m app.release_manifest`): emits a secret-free JSON manifest of service version, `/v1/*` and `/health/*` route surface SHA-256 fingerprint, and active security posture flags.
 - **Garment Pipeline Funnel & Stall Inspector** (`app/pipeline_audit.py`, `GET /health/pipeline`): tracks `precheck -> generate -> describe -> done/failed` conversion rates, stalled jobs, and Top-5 pipeline error codes (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
