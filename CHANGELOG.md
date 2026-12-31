@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [Unreleased]
 
 ### Added
+- **Garment Pipeline Funnel & Stall Inspector** (`app/pipeline_audit.py`, `GET /health/pipeline`): tracks `precheck -> generate -> describe -> done/failed` conversion rates, stalled jobs, and Top-5 pipeline error codes (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
+- **Data-Retention Policy Simulator CLI** (`app/retention_policy.py`, `python -m app.retention_policy`): read-only estimator reporting purge-eligible rows across `tasks`, `audit_log`, `used_nonce`, `rate_hit`, and `pipeline` plus reclaimable PNG BLOB bytes.
 - **Daily Quota Saturation & Heavy-User Inspector** (`app/quota_analytics.py`, `GET /health/quotas`): summarizes daily active users, near-cap/at-cap saturation ratio, and privacy-masked top consumers (protected by `METRICS_ENABLED` + `METRICS_TOKEN`).
 - **Secret-Redacted Runtime Config Exporter & Drift Diff CLI** (`app/config_snapshot.py`, `python -m app.config_snapshot [--diff baseline.json]`): exports all runtime config keys with secrets and URL credentials strictly redacted and detects staging/prod configuration drift.
 
